@@ -4,25 +4,72 @@
 
 以下の型をエクスポートする。実行時の値や関数は置かず、ほかのファイルに依存しない。
 
-```ts
-export type Result = 'correct' | 'wrong' | 'skipped'
-export type Random = () => number // 0 以上 1 未満
-export type Source = {
-  year: string; exam: string; section: string;
-  number: number; url: string; adapted: boolean
-}
-export type Question = {
-  id: string; prompt: string; answer: string; reading: string;
-  input: string; hint: string; explanation: string; source: Source
-}
-export type Entry = { id: string; status: Result }
-export type Session = {
-  all: readonly Question[]; queue: readonly Question[];
-  index: number; entries: readonly Entry[]
-}
-export type QuizState =
-  | (Session & { phase: 'question'; item: Question; pos: number;
-      candidates: readonly string[]; token: symbol })
-  | (Session & { phase: 'result'; item: Question; status: Result })
-  | (Session & { phase: 'summary' })
-```
+## 型仕様
+
+### `Result`
+
+1問の解答結果。
+
+- `'correct'`：最後の文字まで正しく選んだ。
+- `'wrong'`：誤った文字を選んだ。
+- `'skipped'`：「わからない」を選び、未回答として終了した。
+
+### `Random`
+
+文字候補の選択や並べ替えに使う乱数関数。
+
+- 型は `() => number`。引数は取らず、呼び出すたびに 0 以上 1 未満の値を返す。
+
+### `Source`
+
+収録した問題の由来を示す出典情報。
+
+- `year`（`string`）：原問が公開された試験の年度。
+- `exam`（`string`）：原問の試験区分（例：基本情報技術者試験）。
+- `section`（`string`）：原問の科目（例：科目A）。
+- `number`（`number`）：公開資料に記載された原問の問番号。このアプリでの出題順とは別。
+- `url`（`string`）：原問を確認できる公開資料への HTTPS リンク。
+- `adapted`（`boolean`）：原問をこのアプリ向けに加工していれば `true`、していなければ `false`。
+
+### `Question`
+
+アプリが出題・判定し、解答後に解説するための1問分のデータ。
+
+- `id`（`string`）：原問を特定できる、問題集内で一意の識別子。
+- `prompt`（`string`）：出題画面に表示する問題文の全文。
+- `answer`（`string`）：結果画面に表示する正答の表記。
+- `reading`（`string`）：結果画面に表示する正答の読み。
+- `input`（`string`）：文字選択で入力する正答の文字列。空にせず、`answer` や `reading` と同じ文字列である必要はない。
+- `hint`（`string`）：出題中に表示する入力形式の案内。英字の大文字小文字など、何を入力すればよいかを示す。
+- `explanation`（`string`）：結果画面で正答の根拠を説明する独自の解説。
+- `source`（`Source`）：原問の出典と加工の有無。
+
+### `Entry`
+
+セッション中に解答を終えた1問の記録。
+
+- `id`（`string`）：記録の対象となる `Question.id`。
+- `status`（`Result`）：その問題の正解・不正解・未回答の区別。
+
+### `Session`
+
+出題・結果・集計の各段階で共有する、問題集と現在の回の進行情報。
+
+- `all`（`readonly Question[]`）：開始時の全問題。再練習に入っても保持し、全問やり直しに使う。
+- `queue`（`readonly Question[]`）：現在の回で出す問題の一覧。再練習では対象の問題だけを元の順序で持つ。
+- `index`（`number`）：`queue` 内の現在の問題の位置（0始まり）。集計時は `queue.length`。
+- `entries`（`readonly Entry[]`）：現在の回で確定した解答結果。問題を終了した順に記録し、次の回では空から始める。
+
+### `QuizState`
+
+進行中または集計時のクイズの状態。すべての状態が `Session` のプロパティを持ち、`phase` で次の3種類を区別する。
+
+- `phase: 'question'`：出題中。次のプロパティを持つ。
+  - `item`（`Question`）：現在出題している問題。
+  - `pos`（`number`）：次に選ぶ文字の位置。NFC 正規化後の入力文字列を Unicode コードポイントに分けたときの0始まりの位置。
+  - `candidates`（`readonly string[]`）：現在の入力位置で表示する4文字。正答1文字と誤答3文字を表示順に保持する。
+  - `token`（`symbol`）：現在の入力位置の操作を識別する値。画面に残った古い文字選択やスキップを受け付けないために使う。
+- `phase: 'result'`：1問分の結果を表示中。次のプロパティを持つ。
+  - `item`（`Question`）：解答を終えた問題。
+  - `status`（`Result`）：その問題について確定した解答結果。
+- `phase: 'summary'`：現在の回の集計。`phase` 以外に `Session` へ追加するプロパティはない。

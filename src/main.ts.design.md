@@ -4,15 +4,25 @@
 
 [クイズの公開関数](quiz.ts.design.md)を用いて、`index.html` の `#app` に画面を描画する。ブラウザがモジュールを読み込んだら、ルート要素に対して `mount` を1回呼ぶ。
 
-## 画面状態と操作
+## 型仕様
 
-```ts
-type View = { phase: 'intro' } | QuizState
-type ViewAction =
-  | { type: 'start' | 'next' | 'retry' | 'restart' }
-  | { type: 'choose'; char: string; token: symbol }
-  | { type: 'skip'; token: symbol }
-```
+### `View`
+
+画面に表示する現在の状態。開始画面用の `{ phase: 'intro' }` と、[クイズの状態](types.ts.design.md#quizstate)（`QuizState`）のいずれか。
+
+- `phase`（`'intro'`）：まだクイズを開始していない画面を示す。この状態にほかのプロパティはない。
+- クイズ開始後の `phase` と各プロパティは `QuizState` に従う。
+
+### `ViewAction`
+
+画面から `mount` 内の操作処理へ渡す通知。`type` が操作の種類を示し、操作に必要な追加データを持つ。
+
+- `type: 'start' | 'next' | 'retry' | 'restart'`：それぞれ初回開始、次へ進む、誤答・未回答の再練習、全問やり直しを示す。追加のプロパティはない。
+- `type: 'choose'`：文字候補を選んだ。
+  - `char`（`string`）：押された候補ボタンの文字。
+  - `token`（`symbol`）：候補ボタンを描画したときの出題状態のトークン。
+- `type: 'skip'`：「わからない」を押した。
+  - `token`（`symbol`）：「わからない」ボタンを描画したときの出題状態のトークン。
 
 ## 関数仕様
 
