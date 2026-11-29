@@ -8,11 +8,12 @@
 
 ## ファイル構成
 
-- `types.ts`：問題・解答結果・進行状態の型。[型仕様](types.ts.design.md)
+- `types.ts`：問題・解答結果・進行状態の型。[types.ts の詳細](types.ts.design.md)
 - `questions.ts`：登録済みの問題集。[データ設計](questions.ts.design.md)
 - `quiz.ts`：文字候補とクイズの状態遷移。[関数仕様と単体テストケース](quiz.ts.design.md)
 - `quiz.test.ts`：`quiz.ts` の単体テスト。対応するケースは `quiz.ts` の詳細設計に併記する。
 - `main.ts`：ブラウザでの表示・操作・フォーカス管理。[画面の詳細設計](main.ts.design.md)
+- `main.test.ts`：`main.ts` の単体テスト。[テストケース](main.ts.design.md#関数仕様)
 
 ## 依存関係
 
