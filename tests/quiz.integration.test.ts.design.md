@@ -1,5 +1,3 @@
-# `quiz.integration.test.ts` の設計とテストケース
-
 [ディレクトリ設計](DESIGN.md)
 
 ブラウザを使わず、[クイズ関数](../src/quiz.ts.design.md)の公開操作を組み合わせる。Node.js 標準のテスト機能で実行する。
