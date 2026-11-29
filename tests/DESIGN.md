@@ -1,6 +1,6 @@
 # `tests/` のディレクトリ設計
 
-[全体設計](../docs/quiz-design.md)
+[全体設計](../DESIGN.md)
 
 ## 目的
 
