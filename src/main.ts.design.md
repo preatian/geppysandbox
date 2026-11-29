@@ -19,3 +19,9 @@
 | `makeButton(label: string, event: ViewAction, action: (event: ViewAction) => void): HTMLButtonElement` | ネイティブボタンを作成し、クリックで対応する操作を渡す。 |
 
 `ViewAction` は `{ type: 'start' | 'next' | 'retry' | 'restart' } | { type: 'choose'; char: string; token: symbol } | { type: 'skip'; token: symbol }`。操作名と呼び出す公開関数は一対一。
+
+## 副作用
+
+- `mount` は初回の画面を描画する。ボタン操作を受けると、関数内に保持する現在の画面状態を更新する。クイズの状態遷移自体は `src/quiz.ts` に任せる。
+- `render` は `root` の子要素を置き換え、フォーカスを移す。
+- 各画面を作る関数と `makeButton` は、新しい画面要素を作り、必要なボタンにイベント処理を登録して返す。呼び出した時点では表示済みの画面やフォーカスを変更しない。
