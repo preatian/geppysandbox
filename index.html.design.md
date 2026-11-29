@@ -1,6 +1,6 @@
 # `index.html` の詳細設計
 
-[全体設計](../quiz-design.md)
+[全体設計](docs/quiz-design.md)
 
 日本語ページで、モバイル用の表示幅を指定する。画面を描画する `<main id="app">` を一つ用意し、`./dist/src/main.js` をモジュールとして読み込む。このファイルに関数や画面操作は実装しない。
 

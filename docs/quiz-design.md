@@ -30,12 +30,12 @@
 
 | 実装ファイル | 役割 | 詳細設計 |
 |---|---|---|
-| `index.html` | 画面の土台とスタイル | [HTML](quiz-design/index-html.md) |
-| `src/types.ts` | 問題・状態・結果の型 | [型定義](quiz-design/types-ts.md) |
-| `src/questions.ts` | 問題データと出典 | [問題データ](quiz-design/questions-ts.md) |
-| `src/quiz.ts` | 文字候補、進行、正誤判定 | [クイズの状態遷移](quiz-design/quiz-ts.md) |
-| `src/main.ts` | 描画と操作の接続 | [画面描画](quiz-design/main-ts.md) |
-| `tests/quiz.test.ts` | 公開関数と問題データの検証 | [自動テストの構成](quiz-design/quiz-test-ts.md) |
+| `index.html` | 画面の土台とスタイル | [HTML](../index.html.design.md) |
+| `src/types.ts` | 問題・状態・結果の型 | [型定義](../src/types.ts.design.md) |
+| `src/questions.ts` | 問題データと出典 | [問題データ](../src/questions.ts.design.md) |
+| `src/quiz.ts` | 文字候補、進行、正誤判定 | [クイズの状態遷移](../src/quiz.ts.design.md) |
+| `src/main.ts` | 描画と操作の接続 | [画面描画](../src/main.ts.design.md) |
+| `tests/quiz.test.ts` | 公開関数と問題データの検証 | [自動テストの構成](../tests/quiz.test.ts.design.md) |
 
 ## ビルド
 `tsc` の strict モードで型チェックとビルドを行う。実行時の JavaScript は生成物であり、手書きソースとして管理しない。自動テストはビルドしたテストを Node.js の標準テスト機能で実行する。

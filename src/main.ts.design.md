@@ -1,8 +1,8 @@
 # `src/main.ts` の詳細設計
 
-[全体設計](../quiz-design.md)
+[全体設計](../docs/quiz-design.md)
 
-[クイズの公開関数](quiz-ts.md)を用いて、`index.html` の `#app` に画面を描画する。ブラウザがモジュールを読み込んだら、ルート要素に対して `mount` を1回呼ぶ。
+[クイズの公開関数](quiz.ts.design.md)を用いて、`index.html` の `#app` に画面を描画する。ブラウザがモジュールを読み込んだら、ルート要素に対して `mount` を1回呼ぶ。
 
 ## 関数と操作の接続
 

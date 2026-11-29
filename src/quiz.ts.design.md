@@ -1,10 +1,10 @@
 # `src/quiz.ts` の詳細設計
 
-[全体設計](../quiz-design.md)
+[全体設計](../docs/quiz-design.md)
 
 ## 関数シグネチャ（src/quiz.ts の公開インターフェース）
 
-公開関数で使う型は [src/types.ts](types-ts.md) で定義し、このモジュールから再エクスポートする。問題データの `questions` は [src/questions.ts](questions-ts.md) から再エクスポートする。
+公開関数で使う型は [src/types.ts](types.ts.design.md) で定義し、このモジュールから再エクスポートする。問題データの `questions` は [src/questions.ts](questions.ts.design.md) から再エクスポートする。
 
 ```ts
 
