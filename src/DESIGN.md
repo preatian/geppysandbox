@@ -8,12 +8,12 @@
 
 単体テストは対象ソースファイルの隣に置く。
 
-- `types.ts`：問題・解答結果・進行状態の型。[types.ts の詳細](types.ts.design.md)
-- `questions.ts`：登録済みの問題集。[データ設計](questions.ts.design.md)
-- `quiz.ts`：文字候補とクイズの状態遷移。[関数仕様と単体テストケース](quiz.ts.design.md)
-- `quiz.test.ts`：`quiz.ts` の単体テスト。対応するケースは `quiz.ts` の詳細設計に併記する。
-- `main.ts`：ブラウザでの表示・操作・フォーカス管理。[画面の詳細設計](main.ts.design.md)
-- `main.test.ts`：`main.ts` の単体テスト。[テストケース](main.ts.design.md#関数仕様)
+- `types.ts`：クイズの処理間で受け渡すデータの形。[types.ts の詳細](types.ts.design.md)
+- `questions.ts`：クイズが出題する登録済みの問題集。[データ設計](questions.ts.design.md)
+- `quiz.ts`：利用者の操作に応じてクイズの進行状態をどう変えるか。[関数仕様と単体テストケース](quiz.ts.design.md)
+- `quiz.test.ts`：画面や実データに依存しないクイズ関数の振る舞い。[単体テストケース](quiz.ts.design.md#関数仕様)
+- `main.ts`：クイズの状態を画面に反映し、利用者の操作をクイズに渡すこと。[画面の詳細設計](main.ts.design.md)
+- `main.test.ts`：クイズ処理を差し替えた状態での画面更新と操作の受け渡し。[単体テストケース](main.ts.design.md#関数仕様)
 
 # 依存関係
 
