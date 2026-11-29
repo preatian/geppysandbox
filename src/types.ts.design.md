@@ -2,7 +2,7 @@
 
 型定義だけを置き、実行時の処理は持たない。
 
-## `Source`
+# `Source`
 
 公開された原問を特定する情報。
 
@@ -13,7 +13,7 @@
 - `url`（`string`）：原問の公開資料への HTTPS リンク。
 - `adapted`（`boolean`）：元の選択肢の省略や文面調整があれば `true`。
 
-## `Question`
+# `Question`
 
 出題、採点、解説に必要な一問分のデータ。
 
@@ -26,18 +26,18 @@
 - `explanation`（`string`）：結果画面に表示する、独自に書いた解説。
 - `source`（`Source`）：原問の出典。
 
-## `Outcome`
+# `Outcome`
 
 一問の結果。`'correct'` は全ての文字が正解、`'wrong'` は誤った文字の選択、`'skipped'` は「わからない」を選んだ未回答を表す。
 
-## `Attempt`
+# `Attempt`
 
 確定した一問の解答記録。
 
 - `questionId`（`string`）：対象の `Question.id`。
 - `outcome`（`Outcome`）：確定した結果。
 
-## `Session`
+# `Session`
 
 出題・結果・集計の全状態で共有する進行情報。
 
@@ -46,7 +46,7 @@
 - `index`（`number`）：現在の回の問題位置。0始まり。集計中は `queue.length`。
 - `attempts`（`readonly Attempt[]`）：現在の回で確定した記録。出題順で保持する。
 
-## `QuizState`
+# `QuizState`
 
 `Session` に、その時点で必要な情報を加えた状態。`phase` で次の3種類を区別する。
 
@@ -60,11 +60,11 @@
   - `outcome`（`Outcome`）：その問題の結果。
 - `phase: 'summary'`：現在の回の集計を表示中。追加プロパティはない。
 
-## `Random`
+# `Random`
 
 文字候補の並べ替えに使う関数。型は `() => number` で、呼び出すたびに 0 以上 1 未満の数値を返す。
 
-## `Summary`
+# `Summary`
 
 画面に表示する現在の回の集計値。
 
