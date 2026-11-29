@@ -45,14 +45,10 @@
 
 ## 構成と詳細設計
 
-画面から状態遷移を呼び、状態遷移は問題データを参照する。問題データと状態遷移はブラウザの画面に依存しない。実装とテストは TypeScript とする。
+- `index.html`：画面の土台とスタイル。[詳細設計](../index.html.design.md)
+- `src/`：アプリの動作を実装する。[ディレクトリ設計](../src/DESIGN.md)
+- `tests/`：アプリの動作を自動テストで検証する。[ディレクトリ設計](../tests/DESIGN.md)
 
-- `index.html`：画面の土台とスタイル。[HTML](../index.html.design.md)
-- `src/types.ts`：問題・状態・結果の型。[型定義](../src/types.ts.design.md)
-- `src/questions.ts`：問題データと出典。[問題データ](../src/questions.ts.design.md)
-- `src/quiz.ts`：文字候補、進行、正誤判定。[クイズの状態遷移](../src/quiz.ts.design.md)
-- `src/main.ts`：描画と操作の接続。[画面描画](../src/main.ts.design.md)
-- `tests/quiz.test.ts`：公開関数と問題データの検証。[自動テストの構成](../tests/quiz.test.ts.design.md)
 
 ## ビルド
 

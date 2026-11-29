@@ -1,6 +1,6 @@
 # `src/main.ts` の詳細設計
 
-[全体設計](../docs/quiz-design.md)
+[`src/` のディレクトリ設計](DESIGN.md)
 
 [クイズの公開関数](quiz.ts.design.md)を用いて、`index.html` の `#app` に画面を描画する。ブラウザがモジュールを読み込んだら、ルート要素に対して `mount` を1回呼ぶ。
 

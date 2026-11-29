@@ -1,6 +1,6 @@
 # `src/questions.ts` の詳細設計
 
-[全体設計](../docs/quiz-design.md)
+[`src/` のディレクトリ設計](DESIGN.md)
 
 [型定義](types.ts.design.md)の `Question` を型として読み込み、`questions: readonly Question[]` を公開する。関数は置かない。IDは元の出典を特定できる一意の値とし、出題順は配列順。正答の表示表記・読みと、文字選択で入力する値は別項目に持つ。元の選択肢なしでも短い正答に特定できる問題だけを収録する。
 

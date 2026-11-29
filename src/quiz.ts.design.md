@@ -1,6 +1,6 @@
 # `src/quiz.ts` の詳細設計
 
-[全体設計](../docs/quiz-design.md)
+[`src/` のディレクトリ設計](DESIGN.md)
 
 公開関数で使う型は [src/types.ts](types.ts.design.md) で定義し、このモジュールから再エクスポートする。問題データの `questions`（`readonly Question[]`）は [src/questions.ts](questions.ts.design.md) から再エクスポートする。「内部」と記したもの以外は公開関数。
 
