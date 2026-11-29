@@ -1,6 +1,6 @@
 # `tests/quiz.integration.test.ts` の統合テストケース
 
-対応するファイルは `tests/quiz.integration.test.ts`。[テストの詳細設計](quiz.integration.test.ts.design.md)に基づき、公開関数を組み合わせた流れと収録データの接続を確認する。画面操作は[手動確認](manual-checks.md)に分ける。問題文・正答・出典の内容は、[問題データの設計](../src/questions.ts.design.md)に従い、登録前に精査する。統合テストでは、精査済みのデータが既定の出題につながることを確認する。
+対応するファイルは `tests/quiz.integration.test.ts`。[テストの詳細設計](https://github.com/preatian/geppysandbox/blob/147a22a82824267a6ff9a40585b6940ffcd21dd3/tests/quiz.integration.test.ts.design.md)に基づき、公開関数を組み合わせた流れと収録データの接続を確認する。画面操作は[手動確認](manual-checks.md)に分ける。問題文・正答・出典の内容は、[問題データの設計](../src/questions.ts.design.md)に従い、登録前に精査する。統合テストでは、精査済みのデータが既定の出題につながることを確認する。
 
 ### I01：出題から再練習と再集計まで
 

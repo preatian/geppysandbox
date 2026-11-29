@@ -1,6 +1,6 @@
 # `src/quiz.test.ts` の単体テストケース
 
-対応するファイルは `src/quiz.test.ts`。[テストの詳細設計](quiz.test.ts.design.md)と[クイズ関数の詳細設計](quiz.ts.design.md)に基づく。複数の関数を組み合わせた流れは[統合テスト](../tests/quiz.integration.test.ts.cases.md)で確認する。
+対応するファイルは `src/quiz.test.ts`。[テストの詳細設計](https://github.com/preatian/geppysandbox/blob/147a22a82824267a6ff9a40585b6940ffcd21dd3/src/quiz.test.ts.design.md)と[クイズ関数の詳細設計](quiz.ts.design.md)に基づく。複数の関数を組み合わせた流れは[統合テスト](../tests/quiz.integration.test.ts.cases.md)で確認する。
 
 ## 共通の準備
 
