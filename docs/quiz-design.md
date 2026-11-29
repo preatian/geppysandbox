@@ -24,6 +24,50 @@
 
 入力をNFCに正規化してUnicodeコードポイント単位で扱う。かな・英字・数字・記号を想定し、英字の大文字小文字などは出題時に案内する。各位置の候補には正しい1文字と別の3文字を含め、同じ種類の文字を優先し、不足は共通候補で補う。候補は重複させず、新しい位置ごとに順序をシャッフルする。ただし描画の都合で順序が変わらないよう、表示中の候補は状態に保持する。
 
+## 関数シグネチャ（quiz.mjs の公開インターフェース）
+
+以下は型表記を使った設計上の契約。実装は JavaScript とし、型のコンパイルは不要。
+
+```ts
+type Result = 'correct' | 'wrong' | 'skipped'
+type Random = () => number // 0 以上 1 未満
+type Source = {
+  year: string; exam: string; section: string;
+  number: number; url: string; adapted: boolean
+}
+type Question = {
+  id: string; prompt: string; answer: string; reading: string;
+  input: string; hint: string; explanation: string; source: Source
+}
+type Entry = { id: string; status: Result }
+type Session = {
+  all: readonly Question[]; queue: readonly Question[];
+  index: number; entries: readonly Entry[]
+}
+type QuizState =
+  | (Session & { phase: 'question'; item: Question; pos: number;
+      candidates: readonly string[]; token: symbol })
+  | (Session & { phase: 'result'; item: Question; status: Result })
+  | (Session & { phase: 'summary' })
+
+export const questions: readonly Question[]
+export function splitAnswer(input: string): string[]
+export function makeCandidates(correct: string, random?: Random): string[]
+export function start(bank?: readonly Question[], random?: Random): QuizState
+export function choose(state: QuizState, char: string, token: symbol, random?: Random): QuizState
+export function skip(state: QuizState, token: symbol): QuizState
+export function next(state: QuizState, random?: Random): QuizState
+export function retry(state: QuizState, random?: Random): QuizState
+export function restart(state: QuizState, random?: Random): QuizState
+export function summarize(state: QuizState): { correct: number; total: number; retryable: number }
+```
+
+- `splitAnswer` は NFC 正規化後の文字配列を返す。`makeCandidates` は1文字を受け取り、正答が1つだけ入った重複のない4候補を返す。乱数の既定値は `Math.random`。
+- `start` は既定では `questions` から開始する。呼び出し側が空の一覧を渡した場合は0問の集計を返す。`index` と `pos` は0始まり。集計時の `index` は出題数。
+- `choose` と `skip` は出題中かつ現在の `token` が一致するときだけ受け付ける。同じ位置の候補と「わからない」はその画面の `token` を渡し、次の文字位置・問題には新しいトークンを発行する。`choose` に候補外の値を渡した場合も同じ状態を返す。
+- `next` は結果表示中のみ次問または集計へ進む。`retry` は集計に誤答・未回答がある場合のみ、その問題でセッションを作り直す。`restart` は初回の全問題で作り直す。遷移が無効な場合は入力状態と同じ参照を返し、いずれの操作も入力状態を変更しない。
+- `summarize` は記録済みの正解数、セッションの出題数、記録済みの誤答・未回答の合計を返す。
+
 ## 実装境界
 - `index.html`：画面とスタイル。
 - `quiz.mjs`：問題データ、画面に依存しない状態遷移、状態から画面への描画。テストでは乱数を差し替え可能にする。問題文と解説はテキストとして表示し、出典リンクは固定のHTTPS URLに限る。
