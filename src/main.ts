@@ -112,8 +112,11 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         heading.textContent = '集計';
         const score = quiz.summarize(view);
         paragraph('正解 ' + score.correct + ' / ' + score.total + ' 問');
-        if (score.retryable > 0) button('再練習', { type: 'retry' });
-        button('全問やり直し', { type: 'restart' });
+        const controls = document.createElement('div');
+        controls.className = 'controls';
+        if (score.retryable > 0) button('再練習', { type: 'retry' }, controls);
+        button('全問やり直し', { type: 'restart' }, controls);
+        body.append(controls);
         break;
       }
     }

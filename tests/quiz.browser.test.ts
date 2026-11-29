@@ -136,15 +136,61 @@ test('keyboard updates focus and preserves the live progress region', async ({ p
 
 test.describe('narrow touch viewport', () => {
   test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
-  test('slots and candidates fit and a tap advances one character', async ({ page }) => {
-    await page.goto('/');
+
+  async function expectTouchLayout(page: Page) {
+    const layout = await page.locator('main button, .slots span').evaluateAll((elements) => ({
+      viewport: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      elements: elements.map((element) => {
+        const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+        return { left, right, top, bottom, width, height, button: element.matches('button'), label: element.textContent };
+      }),
+    }));
+    expect(layout.viewport).toBe(320);
+    expect(layout.scrollWidth).toBe(layout.viewport);
+
+    const buttons = layout.elements.filter((element) => element.button);
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const element of layout.elements) {
+      expect(element.left, element.label ?? '').toBeGreaterThanOrEqual(0);
+      expect(element.right, element.label ?? '').toBeLessThanOrEqual(layout.viewport);
+    }
+    for (const [i, button] of buttons.entries()) {
+      expect(button.width, button.label ?? '').toBeGreaterThanOrEqual(48);
+      expect(button.height, button.label ?? '').toBeGreaterThanOrEqual(48);
+      for (const other of buttons.slice(i + 1)) {
+        const horizontalGap = Math.max(other.left - button.right, button.left - other.right);
+        const verticalGap = Math.max(other.top - button.bottom, button.top - other.bottom);
+        expect(Math.max(horizontalGap, verticalGap), button.label + ' / ' + other.label).toBeGreaterThanOrEqual(8);
+      }
+    }
+  }
+
+  test('all quiz screens fit and a tap advances one character', async ({ page }) => {
+    await page.goto('.');
+    await expect(page.getByRole('button', { name: '開始' })).toBeVisible();
+    await expectTouchLayout(page);
     await page.getByRole('button', { name: '開始' }).tap();
-    const q = await multiQuestion(page);
-    expect(await page.locator('.slots span, .controls button').evaluateAll((nodes) => nodes.every((el) => {
-      const r = el.getBoundingClientRect();
-      return r.left >= 0 && r.right <= document.documentElement.clientWidth;
-    }))).toBe(true);
-    await candidate(page, splitAnswer(q.input)[0]).tap();
-    await expect(page.getByRole('status')).toContainText('1文字入力済み');
+
+    for (const [i, question] of questions.entries()) {
+      const answer = splitAnswer(question.input);
+      await expect(page.locator('.prompt')).toHaveText(question.prompt);
+      await expectTouchLayout(page);
+      if (i === 0) {
+        expect(answer.length).toBeGreaterThan(1);
+        await candidate(page, answer[0]).tap();
+        await expect(page.getByRole('status')).toHaveText('全' + answer.length + '文字中1文字入力済み');
+        await expectTouchLayout(page);
+      }
+      await page.getByRole('button', { name: 'わからない', exact: true }).tap();
+      await expect(heading(page)).toHaveText('わからない');
+      await expectTouchLayout(page);
+      await page.getByRole('button', { name: '次へ', exact: true }).tap();
+    }
+
+    await expect(heading(page)).toHaveText('集計');
+    await expect(page.getByRole('button', { name: '再練習', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '全問やり直し', exact: true })).toBeVisible();
+    await expectTouchLayout(page);
   });
 });
