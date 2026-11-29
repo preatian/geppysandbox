@@ -1,0 +1,81 @@
+import type { Outcome, Question, QuizState, Random, Session, Summary } from './types.js';
+
+const pools = [
+  'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんぁぃぅぇぉっゃゅょがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽゔゐゑゝゞ',
+  'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヰヱヲンァィゥェォッャュョガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポヴヵヶヮーヽヾ',
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+  'abcdefghijklmnopqrstuvwxyz',
+  '0123456789',
+  '-_/+.!?%&=:#@()[]・、。',
+];
+const common = 'あいうえおアイウエオAa0-_';
+
+export function splitAnswer(input: string): string[] {
+  return Array.from(input.normalize('NFC'));
+}
+
+export function makeCandidates(correct: string, random: Random = Math.random): string[] {
+  const matching = pools.find((pool) => pool.includes(correct));
+  const choices = [correct];
+  for (const ch of new Set((matching ?? '') + common)) {
+    if (ch !== correct) choices.push(ch);
+    if (choices.length === 4) break;
+  }
+  for (let i = choices.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [choices[i], choices[j]] = [choices[j], choices[i]];
+  }
+  return choices;
+}
+
+function openQuestion(session: Session, random: Random): QuizState {
+  const question = session.queue[session.index];
+  const candidates = makeCandidates(splitAnswer(question.input)[0], random);
+  return { ...session, phase: 'question', question, position: 0, candidates, token: Symbol() };
+}
+
+function finishQuestion(state: Extract<QuizState, { phase: 'question' }>, outcome: Outcome): QuizState {
+  const { all, queue, index, attempts, question } = state;
+  return { all, queue, index, attempts: [...attempts, { questionId: question.id, outcome }], phase: 'result', question, outcome };
+}
+
+export function start(bank: readonly Question[], random: Random = Math.random): QuizState {
+  const session: Session = { all: bank, queue: bank, index: 0, attempts: [] };
+  return bank.length ? openQuestion(session, random) : { ...session, phase: 'summary' };
+}
+
+export function choose(state: QuizState, char: string, token: symbol, random: Random = Math.random): QuizState {
+  if (state.phase !== 'question' || state.token !== token || !state.candidates.includes(char)) return state;
+  const answer = splitAnswer(state.question.input);
+  if (char !== answer[state.position]) return finishQuestion(state, 'wrong');
+  const position = state.position + 1;
+  if (position === answer.length) return finishQuestion(state, 'correct');
+  return { ...state, position, candidates: makeCandidates(answer[position], random), token: Symbol() };
+}
+
+export function skip(state: QuizState, token: symbol): QuizState {
+  return state.phase === 'question' && state.token === token ? finishQuestion(state, 'skipped') : state;
+}
+
+export function next(state: QuizState, random: Random = Math.random): QuizState {
+  if (state.phase !== 'result') return state;
+  const { all, queue, index, attempts } = state;
+  const session = { all, queue, index: index + 1, attempts };
+  return session.index < queue.length ? openQuestion(session, random) : { ...session, phase: 'summary' };
+}
+
+export function retry(state: QuizState, random: Random = Math.random): QuizState {
+  if (state.phase !== 'summary') return state;
+  const retryable = new Set(state.attempts.filter((attempt) => attempt.outcome !== 'correct').map((attempt) => attempt.questionId));
+  const queue = state.all.filter((question) => retryable.has(question.id));
+  return queue.length ? openQuestion({ all: state.all, queue, index: 0, attempts: [] }, random) : state;
+}
+
+export function restart(state: QuizState, random: Random = Math.random): QuizState {
+  return start(state.all, random);
+}
+
+export function summarize(state: QuizState): Summary {
+  const correct = state.attempts.filter((attempt) => attempt.outcome === 'correct').length;
+  return { correct, total: state.queue.length, retryable: state.attempts.length - correct };
+}

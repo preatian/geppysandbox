@@ -1,0 +1,19 @@
+{
+  "name": "exam-character-quiz",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:unit-integration": "node --test dist/src/quiz.test.js dist/tests/quiz.integration.test.js",
+    "test:browser": "playwright test",
+    "test": "npm run build && npm run test:unit-integration && npm run test:browser",
+    "start": "python3 -m http.server 4173 --bind 127.0.0.1"
+  },
+  "type": "module",
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  },
+  "private": true
+}

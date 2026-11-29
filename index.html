@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>過去問・一文字クイズ</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; color: #163040; background: #eff5f6; }
+    body { margin: 0; padding: clamp(.75rem, 4vw, 2rem); }
+    main { max-width: 38rem; margin: auto; padding: clamp(1rem, 4vw, 2rem); background: white; border-radius: 1rem; }
+    h1 { font-size: clamp(1.45rem, 5vw, 2.1rem); margin-block: 0 1rem; }
+    p { line-height: 1.7; overflow-wrap: anywhere; }
+    button { font: inherit; min-height: 2.75rem; padding: .5rem .8rem; border: 1px solid #2d6677; border-radius: .45rem; color: #163040; background: #edf7fb; cursor: pointer; }
+    button:hover { background: #d5ecf3; }
+    :focus-visible { outline: 3px solid #734800; outline-offset: 3px; }
+    .controls, .slots { display: flex; gap: .45rem; flex-wrap: wrap; margin-block: 1rem; }
+    .slots span { display: grid; place-items: center; border: 1px solid #5e7880; border-radius: .25rem; width: 1.75rem; height: 1.9rem; }
+    [role=status] { max-width: 42rem; margin: .5rem auto; }
+  </style>
+</head>
+<body>
+  <main id="app"></main>
+  <p id="progress" role="status"></p>
+  <script type="module" src="./dist/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+export interface Source {
+  year: string;
+  exam: string;
+  section: string;
+  number: number;
+  url: string;
+  adapted: boolean;
+}
+
+export interface Question {
+  id: string;
+  prompt: string;
+  answer: string;
+  reading: string;
+  input: string;
+  hint: string | null;
+  explanation: string;
+  source: Source;
+}
+
+export type Outcome = 'correct' | 'wrong' | 'skipped';
+
+export interface Attempt {
+  questionId: string;
+  outcome: Outcome;
+}
+
+export interface Session {
+  all: readonly Question[];
+  queue: readonly Question[];
+  index: number;
+  attempts: readonly Attempt[];
+}
+
+export type QuizState = Session & (
+  | { phase: 'question'; question: Question; position: number; candidates: readonly string[]; token: symbol }
+  | { phase: 'result'; question: Question; outcome: Outcome }
+  | { phase: 'summary' }
+);
+
+export type Random = () => number;
+
+export interface Summary {
+  correct: number;
+  total: number;
+  retryable: number;
+}
