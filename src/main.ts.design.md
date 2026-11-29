@@ -8,7 +8,7 @@
 
 `type View = { phase: 'intro' } | QuizState` をこのファイル内に定義。状態を所有するのは `mount` だけとし、描画関数は受け取った状態から画面要素を生成する。下記はすべてファイル内の関数。
 
-| 関数シグネチャ | 責務 |
+| 関数シグネチャ | 処理内容 |
 |---|---|
 | `mount(root: HTMLElement): void` | 開始画面を初期描画。以下の画面操作を公開関数に結びつけ、状態の参照が変わった時だけ `render` で更新する。開始操作だけは `start()` を呼ぶ。 |
 | `render(root: HTMLElement, view: View, action: (event: ViewAction) => void): void` | 表示段階に応じて下の描画関数を呼び、ルートの内容を置き換える。画面切り替え時は見出しへ、文字位置が進んだ時は最初の文字ボタンへフォーカスを移す。 |
