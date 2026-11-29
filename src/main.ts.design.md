@@ -4,24 +4,38 @@
 
 [クイズの公開関数](quiz.ts.design.md)を用いて、`index.html` の `#app` に画面を描画する。ブラウザがモジュールを読み込んだら、ルート要素に対して `mount` を1回呼ぶ。
 
-## 関数と操作の接続
+## 画面状態と操作
 
-`type View = { phase: 'intro' } | QuizState` をこのファイル内に定義。状態を所有するのは `mount` だけとし、描画関数は受け取った状態から画面要素を生成する。下記はすべてファイル内の関数。
+```ts
+type View = { phase: 'intro' } | QuizState
+type ViewAction =
+  | { type: 'start' | 'next' | 'retry' | 'restart' }
+  | { type: 'choose'; char: string; token: symbol }
+  | { type: 'skip'; token: symbol }
+```
 
-| 関数シグネチャ | 処理内容 |
-|---|---|
-| `mount(root: HTMLElement): void` | 開始画面を初期描画。以下の画面操作を公開関数に結びつけ、状態の参照が変わった時だけ `render` で更新する。開始操作だけは `start()` を呼ぶ。 |
-| `render(root: HTMLElement, view: View, action: (event: ViewAction) => void): void` | 表示段階に応じて下の描画関数を呼び、ルートの内容を置き換える。画面切り替え時は見出しへ、文字位置が進んだ時は最初の文字ボタンへフォーカスを移す。 |
-| `renderIntro(action: (event: ViewAction) => void): HTMLElement` | 試験名・説明・開始ボタンを作る。 |
-| `renderQuestion(state: Extract<QuizState, { phase: 'question' }>, action: (event: ViewAction) => void): HTMLElement` | 全文、入力済み文字と空欄、候補とスキップを表示する。文字・スキップのボタンは描画時のトークンを操作に添える。 |
-| `renderResult(state: Extract<QuizState, { phase: 'result' }>, action: (event: ViewAction) => void): HTMLElement` | 正誤・正答と読み・解説・出典リンク、次へを作る。本文はテキストとして表示し、出典は問題集に収録した固定の HTTPS URL を使う。 |
-| `renderSummary(state: Extract<QuizState, { phase: 'summary' }>, action: (event: ViewAction) => void): HTMLElement` | `summarize` の結果とやり直しを表示。再練習対象がある場合だけ再練習を表示する。 |
-| `makeButton(label: string, event: ViewAction, action: (event: ViewAction) => void): HTMLButtonElement` | ネイティブボタンを作成し、クリックで対応する操作を渡す。 |
+## 関数シグネチャ
 
-`ViewAction` は `{ type: 'start' | 'next' | 'retry' | 'restart' } | { type: 'choose'; char: string; token: symbol } | { type: 'skip'; token: symbol }`。操作名と呼び出す公開関数は一対一。
+```ts
+function mount(root: HTMLElement): void
+function render(root: HTMLElement, view: View, action: (event: ViewAction) => void): void
+function renderIntro(action: (event: ViewAction) => void): HTMLElement
+function renderQuestion(state: Extract<QuizState, { phase: 'question' }>, action: (event: ViewAction) => void): HTMLElement
+function renderResult(state: Extract<QuizState, { phase: 'result' }>, action: (event: ViewAction) => void): HTMLElement
+function renderSummary(state: Extract<QuizState, { phase: 'summary' }>, action: (event: ViewAction) => void): HTMLElement
+function makeButton(label: string, event: ViewAction, action: (event: ViewAction) => void): HTMLButtonElement
+```
 
-## 副作用
+## 関数ごとの契約
 
-- `mount` は初回の画面を描画する。ボタン操作を受けると、関数内に保持する現在の画面状態を更新する。クイズの状態遷移自体は `src/quiz.ts` に任せる。
-- `render` は `root` の子要素を置き換え、フォーカスを移す。
-- 各画面を作る関数と `makeButton` は、新しい画面要素を作り、必要なボタンにイベント処理を登録して返す。呼び出した時点では表示済みの画面やフォーカスを変更しない。
+画面要素を作る共通条件は、呼び出し前にブラウザの文書が利用可能であり、`action` が渡される種類の操作を受け取れること。呼び出し後の必須操作はない。未接続の要素は、表示する場合だけ `render` がルートに取り付ける。
+
+| 関数 | 入出力 | 呼び出し側の義務 | 副作用 | 例外 |
+|---|---|---|---|---|
+| `mount` | `root`：アプリのルート要素。戻り値なし。開始画面を表示し、操作を `start`／`choose`／`skip`／`next`／`retry`／`restart` に渡す。状態の参照が変わった場合だけ再描画する。 | 前：ブラウザで、文書に接続済みの `#app` を渡し、同じルートに重ねて呼ばない。後：なし。 | ルートの内容とフォーカスを更新する。登録した操作を受けたとき、保持する画面状態を更新し、必要に応じて再描画する。 | 初期表示に固有の明示的な例外なし。操作に起因する未捕捉の例外は、その操作のイベント処理で発生する。 |
+| `render` | `root`、表示する `view`、操作を受ける `action`。段階に応じた描画関数を選ぶ。戻り値なし。 | 前：ブラウザで、文書に接続済みの専用ルートと、対象の操作を受け取れる `action` を渡す。後：なし。 | ルートの子要素を置き換える。画面切り替えなら見出しへ、文字位置が進んだ場合は最初の文字ボタンへフォーカスを移す。 | 固有の明示的な例外なし。 |
+| `renderIntro` | `action`。試験名・収録問数・説明と、`start` を伝えるボタンを含む未接続の要素を返す。 | 画面要素を作る共通条件に従う。 | 生成したボタンにイベント処理を登録する。既存画面は変えない。 | 固有の明示的な例外なし。 |
+| `renderQuestion` | 出題状態 `state` と `action`。全文、問番号、入力済み文字と空欄、ヒント、候補・スキップのボタンを含む未接続の要素を返す。操作には描画時のトークンを添える。 | 画面要素を作る共通条件に従い、出題状態を渡す。 | 生成したボタンにイベント処理を登録する。既存画面は変えない。 | 固有の明示的な例外なし。 |
+| `renderResult` | 結果状態 `state` と `action`。正誤、正答と読み、解説、固定の HTTPS 出典リンク、`next` ボタンを含む未接続の要素を返す。問題文・解説はテキストとして扱う。 | 画面要素を作る共通条件に従い、結果状態を渡す。 | 生成したボタンにイベント処理を登録する。既存画面は変えない。 | 固有の明示的な例外なし。 |
+| `renderSummary` | 集計状態 `state` と `action`。`summarize` の正解数・出題数と `restart` ボタンを含む未接続の要素を返す。対象がある場合だけ `retry` ボタンを含める。 | 画面要素を作る共通条件に従い、集計状態を渡す。 | 生成したボタンにイベント処理を登録する。既存画面は変えない。 | 固有の明示的な例外なし。 |
+| `makeButton` | `label`：表示名。`event`：伝える操作。`action`：通知先。ラベルが設定された未接続のネイティブボタンを返す。 | 画面要素を作る共通条件に従う。 | 新しいボタンにイベント処理を登録し、押されたときに `action(event)` を呼ぶ。生成時には `action` を呼ばず、既存画面は変えない。 | 生成時に固有の明示的な例外なし。`action` が投げた例外は、生成時ではなく押されたときのイベント処理で発生する。 |
