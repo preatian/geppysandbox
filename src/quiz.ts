@@ -6,20 +6,23 @@ const pools = [
   'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
   'abcdefghijklmnopqrstuvwxyz',
   '0123456789',
-  '-_/+.!?%&=:#@()[]・、。',
 ];
-const common = 'あいうえおアイウエオAa0-_';
 
 export function splitAnswer(input: string): string[] {
   return Array.from(input.normalize('NFC'));
 }
 
 export function makeCandidates(correct: string, random: Random = Math.random): string[] {
-  const matching = pools.find((pool) => pool.includes(correct));
+  const matching = Array.from(correct).length === 1
+    ? pools.find((pool) => pool.includes(correct))
+    : undefined;
+  if (!matching) throw new RangeError('Unsupported answer character: ' + correct);
+
+  const remaining = Array.from(matching).filter((ch) => ch !== correct);
   const choices = [correct];
-  for (const ch of new Set((matching ?? '') + common)) {
-    if (ch !== correct) choices.push(ch);
-    if (choices.length === 4) break;
+  for (let i = 0; i < 3; i++) {
+    const j = Math.floor(random() * remaining.length);
+    choices.push(remaining.splice(j, 1)[0]);
   }
   for (let i = choices.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));

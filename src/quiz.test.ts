@@ -6,7 +6,7 @@ import type { Question, QuizState } from './types.js';
 const failure = new Error('random failed');
 const fails = () => { throw failure; };
 const fixed = () => 0;
-const bank: readonly Question[] = Object.freeze(['あい', 'AB', '3', '-'].map((input, i) => Object.freeze({
+const bank: readonly Question[] = Object.freeze(['あい', 'AB', '3', '4'].map((input, i) => Object.freeze({
   id: String(i), input, prompt: '問題', answer: input, reading: input, hint: null, explanation: '解説',
   source: Object.freeze({ year: '年度', exam: '試験', section: '科目', number: i + 1, url: 'https://example.com/', adapted: true }),
 })));
@@ -44,18 +44,32 @@ test('splitAnswer: empty, mixed, NFC and supplementary-plane input', () => {
   assert.deepEqual(splitAnswer('𠮷A'), ['𠮷', 'A']);
 });
 
-test('makeCandidates: four unique characters, same-kind preference, fallback, ordering and exceptions', () => {
-  for (const [ch, kind] of [['A', /^[A-Z]$/], ['a', /^[a-z]$/], ['3', /^[0-9]$/], ['あ', /^\p{Script=Hiragana}$/u], ['ア', /^\p{Script=Katakana}$/u]] as const) {
+test('makeCandidates: one correct and three distinct wrong characters from the same kind', () => {
+  for (const [ch, kind] of [
+    ['あ', /^\p{Script=Hiragana}$/u], ['ア', /^(?:\p{Script=Katakana}|ー)$/u],
+    ['ー', /^(?:\p{Script=Katakana}|ー)$/u], ['A', /^[A-Z]$/], ['a', /^[a-z]$/], ['3', /^[0-9]$/],
+  ] as const) {
     const out = makeCandidates(ch, fixed);
     assert.equal(out.length, 4);
     assert.equal(new Set(out).size, 4);
     assert.ok(out.includes(ch));
     assert.ok(out.every((c) => kind.test(c)));
   }
-  const fallback = makeCandidates('𠮷', fixed);
-  assert.equal(new Set(fallback).size, 4);
-  assert.ok(fallback.includes('𠮷'));
-  assert.notDeepEqual(makeCandidates('A', fixed), makeCandidates('A', () => 0.99));
+});
+
+test('makeCandidates: the random draw changes wrong characters, not just their order', () => {
+  const wrong = (random: () => number) => makeCandidates('a', random).filter((c) => c !== 'a').sort();
+  const low = wrong(fixed);
+  const high = wrong(() => 0.99);
+  assert.equal(low.length, 3);
+  assert.equal(high.length, 3);
+  assert.notDeepEqual(low, high);
+});
+
+test('makeCandidates: rejects unsupported characters before consuming randomness', () => {
+  for (const ch of ['.', '-', 'Ａ', '𠮷']) {
+    assert.throws(() => makeCandidates(ch, fails), RangeError);
+  }
   assert.throws(() => makeCandidates('A', fails), (error) => error === failure);
 });
 
@@ -106,6 +120,15 @@ test('choose: partial, final, wrong at each position, invalid operations and exc
   assert.equal(choose(sum, 'あ', before.token, fails), sum);
   assert.throws(() => choose(before, 'あ', before.token, fails), (error) => error === failure);
   assert.equal(before.position, 0);
+});
+
+test('choose: a matching candidate set for consecutive a characters still advances', () => {
+  const first = question(start([{ ...bank[0], input: 'PaaS' }], fixed));
+  const second = question(choose(first, 'P', first.token, fixed));
+  const third = question(choose(second, 'a', second.token, fixed));
+  assert.deepEqual([...third.candidates].sort(), [...second.candidates].sort());
+  assert.equal(third.position, 2);
+  assert.notEqual(third.token, second.token);
 });
 
 test('skip: records once or returns the same state', () => {
