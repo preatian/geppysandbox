@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { questions } from '../src/questions.js';
-import { choose, next, restart, retry, skip, splitAnswer, start, summarize } from '../src/quiz.js';
+import { choose, makeCandidates, next, restart, retry, skip, splitAnswer, start, summarize } from '../src/quiz.js';
 import type { QuizState } from '../src/types.js';
 
 const random = () => 0.25;
@@ -44,6 +44,10 @@ test('registered bank meets its structure and is used in order with its sources'
   let state = start(questions, random);
   for (const q of questions) {
     for (const value of [q.id, q.prompt, q.answer, q.reading, q.input, q.explanation, q.source.year, q.source.exam, q.source.section]) assert.ok(value.trim());
+    for (const ch of splitAnswer(q.input)) {
+      assert.match(ch, /^(?:\p{Script=Hiragana}|\p{Script=Katakana}|[ーA-Za-z0-9])$/u, q.id);
+      assert.ok(makeCandidates(ch, random).includes(ch), q.id);
+    }
     assert.ok(q.hint === null || q.hint.trim());
     assert.ok(Number.isInteger(q.source.number) && q.source.number > 0);
     assert.equal(new URL(q.source.url).protocol, 'https:');

@@ -59,6 +59,42 @@ test('served app shows its first prompt immediately and does not advance with ti
   await unchangedAfterTime();
 });
 
+test('PaaS advances even when the two lowercase draws produce the same choices', async ({ page }) => {
+  await page.addInitScript(() => { Math.random = () => 0; });
+  await start(page);
+  const index = questions.findIndex((q) => q.input === 'PaaS');
+  expect(index).toBeGreaterThanOrEqual(0);
+  for (const question of questions.slice(0, index)) {
+    await finish(page, question, 'skip');
+    await next(page);
+  }
+  await expect(page.locator('.prompt')).toHaveText(questions[index].prompt);
+  const slots = page.locator('.slots span');
+  const status = page.getByRole('status');
+  async function expectProgress(text: string) {
+    await expect(slots).toHaveText([...text, ...Array<string>(4 - text.length).fill('＿')]);
+    await expect(status).toHaveText('全4文字中' + text.length + '文字入力済み');
+  }
+  async function lowercaseChoices() {
+    const shown = await choices(page).allTextContents();
+    expect(shown).toHaveLength(4);
+    expect(new Set(shown).size).toBe(4);
+    expect(shown).toContain('a');
+    for (const ch of shown) expect(ch).toMatch(/^[a-z]$/);
+    return shown.sort();
+  }
+  await candidate(page, 'P').click();
+  await expectProgress('P');
+  const second = await lowercaseChoices();
+  await candidate(page, 'a').click();
+  await expectProgress('Pa');
+  expect(await lowercaseChoices()).toEqual(second);
+  await candidate(page, 'a').click();
+  await expectProgress('Paa');
+  await candidate(page, 'S').click();
+  await expect(heading(page)).toHaveText('正解');
+});
+
 test('all three outcomes keep their result and show the registered answer and source', async ({ page }) => {
   await page.clock.install();
   await start(page);
