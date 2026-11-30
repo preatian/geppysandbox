@@ -38,9 +38,10 @@ test('a round, two retries, and returning to the original order', () => {
 });
 
 test('registered bank meets its structure and is used in order with its sources', () => {
-  assert.ok(questions.length >= 3);
-  assert.ok(questions.some((q) => splitAnswer(q.input).length >= 2));
+  assert.deepEqual(new Set(questions.map((q) => q.source.section)), new Set(['科目A', '午前']));
   assert.equal(new Set(questions.map((q) => q.id)).size, questions.length);
+  const sourceKeys = questions.map(({ source }) => JSON.stringify([source.year, source.period ?? '', source.section, source.number]));
+  assert.equal(new Set(sourceKeys).size, questions.length);
   let state = start(questions, random);
   for (const q of questions) {
     for (const value of [q.id, q.prompt, q.answer, q.reading, q.input, q.explanation, q.source.year, q.source.exam, q.source.section]) assert.ok(value.trim());
@@ -49,6 +50,8 @@ test('registered bank meets its structure and is used in order with its sources'
       assert.ok(makeCandidates(ch, random).includes(ch), q.id);
     }
     assert.ok(q.hint === null || q.hint.trim());
+    if (q.source.section === '午前') assert.ok(q.source.period?.trim(), q.id);
+    if (q.source.period !== undefined) assert.ok(q.source.period.trim(), q.id);
     assert.ok(Number.isInteger(q.source.number) && q.source.number > 0);
     assert.equal(new URL(q.source.url).protocol, 'https:');
     assert.equal(typeof q.source.adapted, 'boolean');

@@ -99,7 +99,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         const { answer, reading, explanation, source } = view.question;
         paragraph('正答：' + answer + '（' + reading + '）');
         paragraph(explanation);
-        const citation = paragraph('出典：' + source.year + ' ' + source.exam + ' ' + source.section + ' 問' + source.number + ' ');
+        const citation = paragraph('出典：' + [source.year, source.period, source.exam, source.section, '問' + source.number].filter(Boolean).join(' ') + ' ');
         const link = document.createElement('a');
         if (source.url.startsWith('https://')) link.href = source.url;
         link.textContent = '元資料';
