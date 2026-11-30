@@ -22,7 +22,10 @@ test('the project URL serves a working quiz without sign-in', async ({ page, bas
   const response = await page.goto(baseURL!);
   expect(response?.ok()).toBe(true);
   await page.getByRole('button', { name: '開始', exact: true }).click();
-  const first = questions[0];
+  const shown = await page.locator('.prompt').textContent();
+  const matching = questions.filter((question) => question.prompt === shown);
+  expect(matching, 'The displayed prompt must identify a registered question').toHaveLength(1);
+  const first = matching[0];
   const choices = page.getByRole('group', { name: '文字候補' });
   for (const char of splitAnswer(first.input)) {
     await choices.getByRole('button', { name: char, exact: true }).click();

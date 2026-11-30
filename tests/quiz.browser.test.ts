@@ -11,6 +11,9 @@ const questions: readonly Question[] = [
 ];
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Math.random = () => Number(sessionStorage.getItem('quiz-test-random') ?? 0.99);
+  });
   await page.route('**/dist/src/questions.js', (route) => route.fulfill({
     contentType: 'text/javascript; charset=utf-8',
     body: 'export const questions = ' + JSON.stringify(questions) + ';',
@@ -21,8 +24,12 @@ const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const candidate = (page: Page, char: string) => page.getByRole('group', { name: '文字候補' }).getByRole('button', { name: char, exact: true });
 const choices = (page: Page) => page.getByRole('group', { name: '文字候補' }).getByRole('button');
 
-async function start(page: Page) {
+async function setRandom(page: Page, value: number) {
+  await page.evaluate((value) => sessionStorage.setItem('quiz-test-random', String(value)), value);
+}
+async function start(page: Page, random = 0.99) {
   await page.goto('/');
+  await setRandom(page, random);
   await page.getByRole('button', { name: '開始' }).click();
 }
 async function next(page: Page) {
@@ -74,15 +81,13 @@ test('served app shows its first prompt immediately and does not advance with ti
 });
 
 test('PaaS advances even when the two lowercase draws produce the same choices', async ({ page }) => {
-  await page.addInitScript(() => { Math.random = () => 0; });
-  await start(page);
-  const index = questions.findIndex((q) => q.input === 'PaaS');
-  expect(index).toBeGreaterThanOrEqual(0);
-  for (const question of questions.slice(0, index)) {
-    await finish(page, question, 'skip');
+  await start(page, 0);
+  const paas = questions.find((q) => q.input === 'PaaS')!;
+  for (let i = 0; i < questions.length && (await page.locator('.prompt').textContent()) !== paas.prompt; i++) {
+    await page.getByRole('button', { name: 'わからない' }).click();
     await next(page);
   }
-  await expect(page.locator('.prompt')).toHaveText(questions[index].prompt);
+  await expect(page.locator('.prompt')).toHaveText(paas.prompt);
   const slots = page.locator('.slots span');
   const status = page.getByRole('status');
   async function expectProgress(text: string) {
@@ -132,25 +137,27 @@ test('all three outcomes keep their result and show the registered answer and so
   await expect(heading(page)).toHaveText('集計');
 });
 
-test('summary, retry, reset, no retry after full success, and reload', async ({ page }) => {
-  await start(page);
-  for (const [i, q] of questions.entries()) {
+test('summary, ordered retry, fresh shuffle, no retry after full success, and reload', async ({ page }) => {
+  await start(page, 0);
+  const initial = [questions[1], questions[2], questions[0]];
+  const seen: string[] = [];
+  for (const [i, q] of initial.entries()) {
+    await expect(page.locator('.prompt')).toHaveText(q.prompt);
+    seen.push((await page.locator('.prompt').textContent())!);
     await finish(page, q, i === 0 ? 'correct' : i === 1 ? 'wrong' : 'skip');
     await next(page);
   }
+  expect(new Set(seen)).toEqual(new Set(questions.map((q) => q.prompt)));
   await expect(page.getByText('正解 1 / ' + questions.length + ' 問')).toBeVisible();
   await page.getByRole('button', { name: '再練習' }).click();
-  for (const q of questions.slice(1)) {
+  for (const q of initial.slice(1)) {
     await expect(page.locator('.prompt')).toHaveText(q.prompt);
     await finish(page, q, 'skip');
     await next(page);
   }
   await expect(page.getByText('正解 0 / ' + (questions.length - 1) + ' 問')).toBeVisible();
+  await setRandom(page, 0.99);
   await page.getByRole('button', { name: '全問やり直し' }).click();
-  await expect(page.locator('.prompt')).toHaveText(questions[0].prompt);
-  await page.reload();
-  await expect(page.getByRole('button', { name: '開始' })).toBeVisible();
-  await page.getByRole('button', { name: '開始' }).click();
   for (const q of questions) {
     await expect(page.locator('.prompt')).toHaveText(q.prompt);
     await finish(page, q, 'correct');
@@ -158,6 +165,12 @@ test('summary, retry, reset, no retry after full success, and reload', async ({ 
   }
   await expect(page.getByText('正解 ' + questions.length + ' / ' + questions.length + ' 問')).toBeVisible();
   await expect(page.getByRole('button', { name: '再練習' })).toHaveCount(0);
+  await page.getByRole('button', { name: '全問やり直し' }).click();
+  await candidate(page, splitAnswer(questions[0].input)[0]).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: '開始' })).toBeVisible();
+  await page.getByRole('button', { name: '開始' }).click();
+  await expect(page.getByRole('status')).toHaveText('全2文字中0文字入力済み');
 });
 
 test('keyboard updates focus and preserves the live progress region', async ({ page }) => {

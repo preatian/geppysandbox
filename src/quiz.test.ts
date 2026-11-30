@@ -6,6 +6,7 @@ import type { Question, QuizState } from './types.js';
 const failure = new Error('random failed');
 const fails = () => { throw failure; };
 const fixed = () => 0;
+const keepOrder = () => 0.99;
 const bank: readonly Question[] = Object.freeze(['あい', 'AB', '3', '4'].map((input, i) => Object.freeze({
   id: String(i), input, prompt: '問題', answer: input, reading: input, hint: null, explanation: '解説',
   source: Object.freeze({ year: '年度', exam: '試験', section: '科目', number: i + 1, url: 'https://example.com/', adapted: true }),
@@ -27,9 +28,10 @@ function answer(state: QuizState): QuizState {
 }
 
 function mixedSummary(): QuizState {
-  let state = next(answer(start(bank, fixed)), fixed);
+  const draws = [0, 0.5, 0.99];
+  let state = next(answer(start(bank, () => draws.shift() ?? 0)), fixed);
   const second = question(state);
-  const wrong = second.candidates.find((c) => c !== 'A');
+  const wrong = second.candidates.find((c) => c !== splitAnswer(second.question.input)[0]);
   assert.ok(wrong);
   state = next(choose(second, wrong, second.token, fails), fixed);
   const third = question(state);
@@ -73,27 +75,46 @@ test('makeCandidates: rejects unsupported characters before consuming randomness
   assert.throws(() => makeCandidates('A', fails), (error) => error === failure);
 });
 
-test('start: order, position, token, empty bank and exceptions', () => {
-  const two = Object.freeze(bank.slice(0, 2));
-  const s = question(start(two, fixed));
-  assert.deepEqual(s.all, two);
-  assert.deepEqual(s.queue, two);
-  assert.equal(s.question, two[0]);
+test('start: independently shuffles a copy of the question bank', () => {
+  const three = Object.freeze(bank.slice(0, 3));
+  const low = question(start(three, fixed));
+  const high = question(start(three, keepOrder));
+  assert.equal(low.all, three);
+  assert.notEqual(low.queue, three);
+  assert.deepEqual(low.queue, [three[1], three[2], three[0]]);
+  assert.deepEqual(high.queue, three);
+  assert.equal(low.question, three[1]);
+  assert.deepEqual(three, bank.slice(0, 3));
+});
+
+test('start: one or zero questions, and failure after a swap', () => {
+  const one = Object.freeze(bank.slice(0, 1));
+  let draws = 0;
+  const s = question(start(one, () => { draws++; return 0; }));
+  assert.equal(s.all, one);
+  assert.equal(s.question, one[0]);
   assert.equal(s.index, 0);
   assert.equal(s.position, 0);
   assert.deepEqual(s.attempts, []);
   assert.equal(s.candidates.length, 4);
   assert.equal(typeof s.token, 'symbol');
+  assert.equal(draws, 6, 'Only the candidate generator draws for one question');
   const empty = start([], fails);
   assert.equal(empty.phase, 'summary');
   assert.equal(empty.index, 0);
   assert.equal(empty.queue.length, 0);
-  assert.throws(() => start(two, fails), (error) => error === failure);
-  assert.deepEqual(two, bank.slice(0, 2));
+  const three = Object.freeze(bank.slice(0, 3));
+  let drew = false;
+  assert.throws(() => start(three, () => {
+    if (drew) throw failure;
+    drew = true;
+    return 0;
+  }), (error) => error === failure);
+  assert.deepEqual(three, bank.slice(0, 3));
 });
 
 test('choose: partial, final, wrong at each position, invalid operations and exceptions', () => {
-  const before = question(start(bank, fixed));
+  const before = question(start(bank, keepOrder));
   Object.freeze(before);
   Object.freeze(before.attempts);
   const partial = question(choose(before, 'あ', before.token, fixed));
@@ -132,7 +153,7 @@ test('choose: a matching candidate set for consecutive a characters still advanc
 });
 
 test('skip: records once or returns the same state', () => {
-  const s = question(start(bank, fixed));
+  const s = question(start(bank, keepOrder));
   const p = question(choose(s, 'あ', s.token, fixed));
   assert.equal(skip(p, s.token), p);
   const done = result(skip(p, p.token));
@@ -145,7 +166,7 @@ test('skip: records once or returns the same state', () => {
 });
 
 test('next: preserves attempts, opens next question or summary, propagates only used randomness', () => {
-  const s = question(start(bank, fixed));
+  const s = question(start(bank, keepOrder));
   const done = skip(s, s.token);
   const newQuestion = question(next(done, fixed));
   assert.equal(newQuestion.question, bank[1]);
@@ -166,8 +187,11 @@ test('next: preserves attempts, opens next question or summary, propagates only 
 
 test('retry: eligible questions retain order; no eligible items or wrong phase returns same state', () => {
   const mixed = mixedSummary();
-  const p = question(retry(mixed, fixed));
-  assert.deepEqual(p.queue, bank.slice(1, 3));
+  assert.deepEqual(mixed.queue, [bank[3], bank[2], bank[1], bank[0]]);
+  let draws = 0;
+  const p = question(retry(mixed, () => { draws++; return 0; }));
+  assert.deepEqual(p.queue, [bank[2], bank[1]]);
+  assert.equal(draws, 6, 'Retry only draws for the first character choices');
   assert.equal(p.all, bank);
   assert.deepEqual(p.attempts, []);
   assert.throws(() => retry(mixed, fails), (error) => error === failure);
@@ -176,13 +200,14 @@ test('retry: eligible questions retain order; no eligible items or wrong phase r
   for (const s of [one, ok, next(ok, fails), start([], fails)]) assert.equal(retry(s, fails), s);
 });
 
-test('restart: restores original bank, clears attempts and forms a fresh token', () => {
+test('restart: reshuffles the whole bank, clears attempts and forms a fresh token', () => {
   const narrowed = question(retry(mixedSummary(), fixed));
   const withAttempt = question(next(answer(narrowed), fixed));
   assert.equal(withAttempt.attempts.length, 1);
   const restarted = question(restart(withAttempt, fixed));
   assert.equal(restarted.all, bank);
-  assert.equal(restarted.queue, bank);
+  assert.deepEqual(restarted.queue, [bank[1], bank[2], bank[3], bank[0]]);
+  assert.notDeepEqual(restarted.queue, mixedSummary().queue);
   assert.equal(restarted.position, 0);
   assert.deepEqual(restarted.attempts, []);
   assert.notEqual(restarted.token, withAttempt.token);
