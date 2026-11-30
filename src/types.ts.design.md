@@ -12,9 +12,10 @@
 
 公開された原問を特定する情報。
 
-- `year`（`string`）：原問の公表年度。
-- `exam`（`string`）：原問の試験区分（基本情報技術者試験）。
-- `section`（`string`）：原問の科目。
+- `year`（`string`）：原問の年度。
+- `period`（`string`、省略可）：元資料に記載された実施期。例：春期、秋期、特別試験。
+- `exam`（`string`）：原問の試験名（基本情報技術者試験）。
+- `section`（`string`）：原問の科目または時間区分（科目A、午前）。
 - `number`（`number`）：資料に記載された原問番号。出題順ではない。
 - `url`（`string`）：原問の公開資料への HTTPS リンク。
 - `adapted`（`boolean`）：元の選択肢の省略や文面調整があれば `true`。
