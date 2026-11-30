@@ -140,10 +140,12 @@ test.describe('narrow touch viewport', () => {
   async function expectTouchLayout(page: Page) {
     const layout = await page.locator('main button, .slots span').evaluateAll((elements) => ({
       viewport: document.documentElement.clientWidth,
+      available: document.querySelector('main')!.getBoundingClientRect().width
+        - 2 * parseFloat(getComputedStyle(document.querySelector('main')!).paddingInlineStart),
       scrollWidth: document.documentElement.scrollWidth,
       elements: elements.map((element) => {
         const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
-        return { left, right, top, bottom, width, height, button: element.matches('button'), label: element.textContent };
+        return { left, right, top, bottom, width, height, button: element.matches('button'), candidate: Boolean(element.closest('[role=group]')), label: element.textContent };
       }),
     }));
     expect(layout.viewport).toBe(320);
@@ -151,6 +153,13 @@ test.describe('narrow touch viewport', () => {
 
     const buttons = layout.elements.filter((element) => element.button);
     expect(buttons.length).toBeGreaterThan(0);
+    const actions = buttons.filter((button) => !button.candidate);
+    for (const action of actions) {
+      expect(action.width).toBeCloseTo(layout.available, 1);
+      expect(action.height).toBe(80);
+    }
+    if (actions.length === 2) expect(actions[1].top - actions[0].bottom).toBeGreaterThanOrEqual(8);
+    if (await choices(page).count()) await expectCandidateRow(page);
     for (const element of layout.elements) {
       expect(element.left, element.label ?? '').toBeGreaterThanOrEqual(0);
       expect(element.right, element.label ?? '').toBeLessThanOrEqual(layout.viewport);
@@ -164,6 +173,22 @@ test.describe('narrow touch viewport', () => {
         expect(Math.max(horizontalGap, verticalGap), button.label + ' / ' + other.label).toBeGreaterThanOrEqual(8);
       }
     }
+  }
+
+  async function expectCandidateRow(page: Page) {
+    const layout = await choices(page).evaluateAll((buttons) => ({
+      available: buttons[0]?.parentElement?.getBoundingClientRect().width ?? 0,
+      rects: buttons.map((button) => button.getBoundingClientRect().toJSON() as DOMRect),
+    }));
+    expect(layout.rects).toHaveLength(4);
+    const size = Math.min(88, Math.max(48, (layout.available - 24) / 4));
+    for (const [i, box] of layout.rects.entries()) {
+      expect(box.width).toBeCloseTo(size, 1);
+      expect(box.height).toBeCloseTo(size, 1);
+      expect(box.top).toBeCloseTo(layout.rects[0].top, 1);
+      if (i > 0) expect(box.left - layout.rects[i - 1].right).toBeCloseTo(8, 1);
+    }
+    return layout.rects[0].width;
   }
 
   test('all quiz screens fit and a tap advances one character', async ({ page }) => {
@@ -192,5 +217,77 @@ test.describe('narrow touch viewport', () => {
     await expect(page.getByRole('button', { name: '再練習', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '全問やり直し', exact: true })).toBeVisible();
     await expectTouchLayout(page);
+  });
+
+  test('candidate row grows, caps and returns to desktop size without losing an answer', async ({ page }) => {
+    await start(page);
+    const q = await multiQuestion(page);
+    await candidate(page, splitAnswer(q.input)[0]).tap();
+    const order = await choices(page).allTextContents();
+    const progress = '全' + splitAnswer(q.input).length + '文字中1文字入力済み';
+    const initial = await expectCandidateRow(page);
+    const skip = page.getByRole('button', { name: 'わからない', exact: true });
+    for (const width of [390, 600, 601, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expect(choices(page)).toHaveText(order);
+      await expect(page.getByRole('status')).toHaveText(progress);
+      if (width === 601) {
+        const desktop = await choices(page).evaluateAll((buttons) => buttons.map((button) => {
+          const { width, height } = button.getBoundingClientRect();
+          return [width, height];
+        }));
+        expect(desktop).toEqual(Array.from({ length: 4 }, () => [48, 48]));
+        expect((await skip.boundingBox())!.height).toBe(48);
+      } else {
+        const size = await expectCandidateRow(page);
+        if (width === 390) expect(size).toBeGreaterThan(initial);
+        if (width === 600) {
+          expect(size).toBe(88);
+          expect((await skip.boundingBox())!.width).toBe(360);
+        }
+        if (width === 320) expect(size).toBe(initial);
+      }
+    }
+  });
+
+  test('short screens scroll to the unchanged candidate row', async ({ page }) => {
+    await start(page);
+    const q = await multiQuestion(page);
+    const size = await expectCandidateRow(page);
+    await page.setViewportSize({ width: 320, height: 200 });
+    expect(await expectCandidateRow(page)).toBe(size);
+    const correct = candidate(page, splitAnswer(q.input)[0]);
+    const box = (await correct.boundingBox())!;
+    expect(box.y + box.height).toBeGreaterThan(200);
+    await correct.tap();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await expect(page.getByRole('status')).toHaveText('全' + splitAnswer(q.input).length + '文字中1文字入力済み');
+  });
+
+  test('summary buttons expand in height to fit enlarged labels', async ({ page }) => {
+    await start(page);
+    for (const q of questions) {
+      await finish(page, q, 'skip');
+      await next(page);
+    }
+    await expect(heading(page)).toHaveText('集計');
+    const restart = page.getByRole('button', { name: '全問やり直し', exact: true });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '64px'; });
+    const label = await restart.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      const lines = Array.from(range.getClientRects(), ({ left, right, top, bottom }) => ({ left, right, top, bottom }));
+      return { box: box.toJSON() as DOMRect, lines, viewport: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth };
+    });
+    expect(label.box.height).toBeGreaterThan(80);
+    expect(label.lines.length).toBeGreaterThan(1);
+    expect(label.scrollWidth).toBe(label.viewport);
+    for (const line of label.lines) {
+      expect(line.left).toBeGreaterThanOrEqual(label.box.left);
+      expect(line.right).toBeLessThanOrEqual(label.box.right);
+      expect(line.top).toBeGreaterThanOrEqual(label.box.top);
+      expect(line.bottom).toBeLessThanOrEqual(label.box.bottom);
+    }
   });
 });
