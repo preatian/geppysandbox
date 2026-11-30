@@ -1,7 +1,21 @@
 import { expect, test, type Page } from '@playwright/test';
-import { questions } from '../src/questions.js';
 import { splitAnswer } from '../src/quiz.js';
 import type { Question } from '../src/types.js';
+
+const sourceA = { year: '令和8年度', exam: '基本情報技術者試験', section: '科目A', number: 1, url: 'https://example.test/current.pdf', adapted: true };
+const sourceOld = { year: '令和元年度', period: '秋期', exam: '基本情報技術者試験', section: '午前', number: 1, url: 'https://example.test/morning.pdf', adapted: true };
+const questions: readonly Question[] = [
+  { id: 'first', prompt: '二文字の入力を確認するテスト問題。狭い画面でも問題文を読んでから回答できるよう、画面をスクロールして候補を選びます。この文章は回答に必要なヒントではなく、スクロールが発生する長さを確保するためのテスト用の説明です。', answer: 'あい', reading: 'あい', input: 'あい', hint: null, explanation: '先頭のテスト問題の解説。', source: sourceA },
+  { id: 'paas', prompt: '同じ文字が続く入力を確認するテスト問題。', answer: 'PaaS', reading: 'パース', input: 'PaaS', hint: '半角英字で入力。', explanation: '連続する小文字のテスト問題の解説。', source: { ...sourceA, number: 2 } },
+  { id: 'morning', prompt: '旧試験の出典を確認するテスト問題。', answer: 'スタブ', reading: 'すたぶ', input: 'スタブ', hint: null, explanation: '旧試験の表示を確認するテスト問題の解説。', source: sourceOld },
+];
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/dist/src/questions.js', (route) => route.fulfill({
+    contentType: 'text/javascript; charset=utf-8',
+    body: 'export const questions = ' + JSON.stringify(questions) + ';',
+  }));
+});
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const candidate = (page: Page, char: string) => page.getByRole('group', { name: '文字候補' }).getByRole('button', { name: char, exact: true });
@@ -105,7 +119,8 @@ test('all three outcomes keep their result and show the registered answer and so
     await expect(heading(page)).toHaveText(label);
     await expect(page.getByText('正答：' + q.answer + '（' + q.reading + '）', { exact: true })).toBeVisible();
     await expect(page.getByText(q.explanation, { exact: true })).toBeVisible();
-    const source = page.getByText('出典：' + q.source.year + ' ' + q.source.exam + ' ' + q.source.section + ' 問' + q.source.number, { exact: false });
+    const period = q.source.section === '午前' ? '秋期 ' : '';
+    const source = page.getByText('出典：' + q.source.year + ' ' + period + q.source.exam + ' ' + q.source.section + ' 問' + q.source.number, { exact: false });
     await expect(source).toBeVisible();
     await expect(source.getByRole('link', { name: '元資料' })).toHaveAttribute('href', q.source.url);
     if (q.source.adapted) await expect(source).toContainText('加工');

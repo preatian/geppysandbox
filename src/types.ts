@@ -1,5 +1,6 @@
 export interface Source {
   year: string;
+  period?: string;
   exam: string;
   section: string;
   number: number;
