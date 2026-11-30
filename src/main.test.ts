@@ -15,8 +15,9 @@ test('screen module starts, forwards old tokens, and preserves the current rende
       id: 'fixture', prompt: 'テスト用問題', answer: 'あい', reading: 'あい', input: 'あい',
       hint: null, explanation: '確認用', source: { year: '年度', exam: 'テスト用試験', section: '科目', number: 1, url: 'https://example.com/', adapted: false },
     };
-    const bank = [q];
-    const core = { all: bank, queue: bank, index: 0, attempts: [] };
+    const other: Question = { ...q, id: 'first-in-bank', prompt: '登録順で先頭の問題' };
+    const bank = [other, q];
+    const core = { all: bank, queue: [q, other], index: 0, attempts: [] };
     const old = Symbol();
     const fresh = Symbol();
     const first: QuizState = { ...core, phase: 'question', question: q, position: 0, token: old, candidates: ['あ', 'か', 'さ', 'た'] };

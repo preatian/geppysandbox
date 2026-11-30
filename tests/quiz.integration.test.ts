@@ -20,29 +20,30 @@ function finish(state: QuizState, how: 'correct' | 'wrong' | 'skipped'): QuizSta
   return state;
 }
 
-test('a round, two retries, and returning to the original order', () => {
+test('a shuffled round, two ordered retries, and a fresh full shuffle', () => {
   const bank = questions.slice(0, 3);
   let state = start(bank, random);
+  const originalRound = [bank[1], bank[2], bank[0]];
+  assert.deepEqual(state.queue, originalRound);
   for (const how of ['correct', 'wrong', 'skipped'] as const) state = next(finish(state, how), random);
   assert.deepEqual(summarize(state), { correct: 1, total: 3, retryable: 2 });
   state = retry(state, random);
-  assert.deepEqual(state.queue, bank.slice(1));
+  assert.deepEqual(state.queue, originalRound.slice(1));
   assert.deepEqual(state.attempts, []);
   for (const how of ['correct', 'skipped'] as const) state = next(finish(state, how), random);
   assert.deepEqual(summarize(state), { correct: 1, total: 2, retryable: 1 });
   state = retry(state, random);
-  assert.deepEqual(state.queue, bank.slice(2));
-  state = restart(state, random);
+  assert.deepEqual(state.queue, originalRound.slice(2));
+  state = restart(state, () => 0.99);
   assert.deepEqual(state.queue, bank);
   assert.deepEqual(state.attempts, []);
 });
 
-test('registered bank meets its structure and is used in order with its sources', () => {
+test('registered bank meets its structure and each question is presented once with its source', () => {
   assert.deepEqual(new Set(questions.map((q) => q.source.section)), new Set(['科目A', '午前']));
   assert.equal(new Set(questions.map((q) => q.id)).size, questions.length);
   const sourceKeys = questions.map(({ source }) => JSON.stringify([source.year, source.period ?? '', source.section, source.number]));
   assert.equal(new Set(sourceKeys).size, questions.length);
-  let state = start(questions, random);
   for (const q of questions) {
     for (const value of [q.id, q.prompt, q.answer, q.reading, q.input, q.explanation, q.source.year, q.source.exam, q.source.section]) assert.ok(value.trim());
     for (const ch of splitAnswer(q.input)) {
@@ -55,12 +56,22 @@ test('registered bank meets its structure and is used in order with its sources'
     assert.ok(Number.isInteger(q.source.number) && q.source.number > 0);
     assert.equal(new URL(q.source.url).protocol, 'https:');
     assert.equal(typeof q.source.adapted, 'boolean');
+  }
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  const shown: string[] = [];
+  let state = start(questions, random);
+  for (let count = 0; count < questions.length; count++) {
     assert.equal(state.phase, 'question');
+    const q = byId.get(state.question.id);
+    assert.ok(q);
     assert.equal(state.question, q);
+    shown.push(q.id);
     state = finish(state, 'skipped');
     assert.equal(state.phase, 'result');
     assert.deepEqual(state.question.source, q.source);
     state = next(state, random);
   }
   assert.equal(state.phase, 'summary');
+  assert.equal(shown.length, questions.length);
+  assert.deepEqual(new Set(shown), new Set(byId.keys()));
 });

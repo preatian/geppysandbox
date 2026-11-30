@@ -42,8 +42,17 @@ function finishQuestion(state: Extract<QuizState, { phase: 'question' }>, outcom
   return { all, queue, index, attempts: [...attempts, { questionId: question.id, outcome }], phase: 'result', question, outcome };
 }
 
+function shuffleQuestions(bank: readonly Question[], random: Random): Question[] {
+  const queue = [...bank];
+  for (let i = queue.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [queue[i], queue[j]] = [queue[j], queue[i]];
+  }
+  return queue;
+}
+
 export function start(bank: readonly Question[], random: Random = Math.random): QuizState {
-  const session: Session = { all: bank, queue: bank, index: 0, attempts: [] };
+  const session: Session = { all: bank, queue: shuffleQuestions(bank, random), index: 0, attempts: [] };
   return bank.length ? openQuestion(session, random) : { ...session, phase: 'summary' };
 }
 
@@ -70,7 +79,7 @@ export function next(state: QuizState, random: Random = Math.random): QuizState 
 export function retry(state: QuizState, random: Random = Math.random): QuizState {
   if (state.phase !== 'summary') return state;
   const retryable = new Set(state.attempts.filter((attempt) => attempt.outcome !== 'correct').map((attempt) => attempt.questionId));
-  const queue = state.all.filter((question) => retryable.has(question.id));
+  const queue = state.queue.filter((question) => retryable.has(question.id));
   return queue.length ? openQuestion({ all: state.all, queue, index: 0, attempts: [] }, random) : state;
 }
 
