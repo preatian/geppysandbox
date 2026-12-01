@@ -398,3 +398,16 @@ test.describe('narrow touch viewport', () => {
     }
   });
 });
+
+test('a completion course question shows the execution month and official booklet', async ({ page }) => {
+  const booklet = 'https://www.ipa.go.jp/shiken/about/gmcbt800000077l9-att/tokurei_Mondai_20260726_FE.pdf';
+  const source = { year: '令和8年度', period: '2026年7月', exam: '基本情報技術者試験', section: '修了試験', number: 1, url: booklet, adapted: true };
+  await page.route('**/dist/src/questions.js', (route) => route.fulfill({
+    contentType: 'text/javascript; charset=utf-8',
+    body: 'export const questions = ' + JSON.stringify([{ ...questions[0], source }]) + ';',
+  }));
+  await start(page);
+  await page.getByRole('button', { name: 'わからない' }).click();
+  await expect(page.getByText('出典：令和8年度 2026年7月 基本情報技術者試験 修了試験 問1', { exact: false })).toBeVisible();
+  await expect(page.getByRole('link', { name: '元資料' })).toHaveAttribute('href', booklet);
+});
