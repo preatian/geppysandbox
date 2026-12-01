@@ -44,11 +44,14 @@
 - `questionId`（`string`）：対象の `Question.id`。
 - `outcome`（`Outcome`）：確定した結果。
 
+## `RoundLength`
+
+新しい練習の出題数。`10` は10問、`30` は30問、`'all'` は収録問題の全問を表す。
+
 ## `Session`
 
 出題・結果・集計の全状態で共有する進行情報。
 
-- `all`（`readonly Question[]`）：開始時に渡された元の問題集。全問やり直しに用いる。
 - `queue`（`readonly Question[]`）：現在の回の出題順で並べた問題。再練習では対象問だけ。
 - `index`（`number`）：現在の回の問題位置。0始まり。集計中は `queue.length`。
 - `attempts`（`readonly Attempt[]`）：現在の回で確定した記録。出題順で保持する。
