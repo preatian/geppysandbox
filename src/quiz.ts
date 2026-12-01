@@ -1,4 +1,4 @@
-import type { Outcome, Question, QuizState, Random, Session, Summary } from './types.js';
+import type { Outcome, Question, QuizState, Random, RoundLength, Session, Summary } from './types.js';
 
 const pools = [
   'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんぁぃぅぇぉっゃゅょがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽゔゐゑゝゞ',
@@ -38,8 +38,8 @@ function openQuestion(session: Session, random: Random): QuizState {
 }
 
 function finishQuestion(state: Extract<QuizState, { phase: 'question' }>, outcome: Outcome): QuizState {
-  const { all, queue, index, attempts, question } = state;
-  return { all, queue, index, attempts: [...attempts, { questionId: question.id, outcome }], phase: 'result', question, outcome };
+  const { queue, index, attempts, question } = state;
+  return { queue, index, attempts: [...attempts, { questionId: question.id, outcome }], phase: 'result', question, outcome };
 }
 
 function shuffleQuestions(bank: readonly Question[], random: Random): Question[] {
@@ -51,9 +51,12 @@ function shuffleQuestions(bank: readonly Question[], random: Random): Question[]
   return queue;
 }
 
-export function start(bank: readonly Question[], random: Random = Math.random): QuizState {
-  const session: Session = { all: bank, queue: shuffleQuestions(bank, random), index: 0, attempts: [] };
-  return bank.length ? openQuestion(session, random) : { ...session, phase: 'summary' };
+export function start(bank: readonly Question[], length: RoundLength, random: Random = Math.random): QuizState {
+  if (length !== 'all' && length > bank.length) throw new RangeError('Round length exceeds the question bank');
+  const shuffled = shuffleQuestions(bank, random);
+  const queue = length === 'all' ? shuffled : shuffled.slice(0, length);
+  const session: Session = { queue, index: 0, attempts: [] };
+  return queue.length ? openQuestion(session, random) : { ...session, phase: 'summary' };
 }
 
 export function choose(state: QuizState, char: string, token: symbol, random: Random = Math.random): QuizState {
@@ -71,8 +74,8 @@ export function skip(state: QuizState, token: symbol): QuizState {
 
 export function next(state: QuizState, random: Random = Math.random): QuizState {
   if (state.phase !== 'result') return state;
-  const { all, queue, index, attempts } = state;
-  const session = { all, queue, index: index + 1, attempts };
+  const { queue, index, attempts } = state;
+  const session = { queue, index: index + 1, attempts };
   return session.index < queue.length ? openQuestion(session, random) : { ...session, phase: 'summary' };
 }
 
@@ -80,11 +83,7 @@ export function retry(state: QuizState, random: Random = Math.random): QuizState
   if (state.phase !== 'summary') return state;
   const retryable = new Set(state.attempts.filter((attempt) => attempt.outcome !== 'correct').map((attempt) => attempt.questionId));
   const queue = state.queue.filter((question) => retryable.has(question.id));
-  return queue.length ? openQuestion({ all: state.all, queue, index: 0, attempts: [] }, random) : state;
-}
-
-export function restart(state: QuizState, random: Random = Math.random): QuizState {
-  return start(state.all, random);
+  return queue.length ? openQuestion({ queue, index: 0, attempts: [] }, random) : state;
 }
 
 export function summarize(state: QuizState): Summary {

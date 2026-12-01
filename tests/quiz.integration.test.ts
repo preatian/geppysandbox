@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { questions } from '../src/questions.js';
-import { choose, makeCandidates, next, restart, retry, skip, splitAnswer, start, summarize } from '../src/quiz.js';
+import { choose, makeCandidates, next, retry, skip, splitAnswer, start, summarize } from '../src/quiz.js';
 import type { QuizState } from '../src/types.js';
 
 const random = () => 0.25;
@@ -22,7 +22,7 @@ function finish(state: QuizState, how: 'correct' | 'wrong' | 'skipped'): QuizSta
 
 test('a shuffled round, two ordered retries, and a fresh full shuffle', () => {
   const bank = questions.slice(0, 3);
-  let state = start(bank, random);
+  let state = start(bank, 'all', random);
   const originalRound = [bank[1], bank[2], bank[0]];
   assert.deepEqual(state.queue, originalRound);
   for (const how of ['correct', 'wrong', 'skipped'] as const) state = next(finish(state, how), random);
@@ -34,7 +34,7 @@ test('a shuffled round, two ordered retries, and a fresh full shuffle', () => {
   assert.deepEqual(summarize(state), { correct: 1, total: 2, retryable: 1 });
   state = retry(state, random);
   assert.deepEqual(state.queue, originalRound.slice(2));
-  state = restart(state, () => 0.99);
+  state = start(bank, 'all', () => 0.99);
   assert.deepEqual(state.queue, bank);
   assert.deepEqual(state.attempts, []);
 });
@@ -59,7 +59,7 @@ test('registered bank meets its structure and each question is presented once wi
   }
   const byId = new Map(questions.map((q) => [q.id, q]));
   const shown: string[] = [];
-  let state = start(questions, random);
+  let state = start(questions, 'all', random);
   for (let count = 0; count < questions.length; count++) {
     assert.equal(state.phase, 'question');
     const q = byId.get(state.question.id);

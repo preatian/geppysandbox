@@ -1,22 +1,24 @@
 import { questions } from './questions.js';
 import * as rules from './quiz.js';
-import type { Question, QuizState } from './types.js';
+import type { Question, QuizState, RoundLength } from './types.js';
 
-type View = { phase: 'intro' } | QuizState;
+type View = { phase: 'intro'; bankSize: number } | QuizState;
 type Action =
-  | { type: 'start' | 'next' | 'retry' | 'restart' }
+  | { type: 'start'; length: RoundLength }
+  | { type: 'next' | 'retry' | 'newRound' }
   | { type: 'choose'; char: string; token: symbol }
   | { type: 'skip'; token: symbol };
 
-export type QuizActions = Pick<typeof rules, 'start' | 'choose' | 'skip' | 'next' | 'retry' | 'restart' | 'summarize'>;
+export type QuizActions = Pick<typeof rules, 'start' | 'choose' | 'skip' | 'next' | 'retry' | 'summarize'>;
 
 export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Question[], quiz: QuizActions = rules): void {
-  let view: View = { phase: 'intro' };
+  const intro: View = { phase: 'intro', bankSize: bank.length };
+  let view: View = intro;
   function dispatch(action: Action): void {
     let nextView: View;
     if (view.phase === 'intro') {
       if (action.type !== 'start') return;
-      nextView = quiz.start(bank);
+      nextView = quiz.start(bank, action.length);
     } else {
       switch (action.type) {
         case 'start': return;
@@ -24,7 +26,10 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         case 'skip': nextView = quiz.skip(view, action.token); break;
         case 'next': nextView = quiz.next(view); break;
         case 'retry': nextView = quiz.retry(view); break;
-        case 'restart': nextView = quiz.restart(view); break;
+        case 'newRound':
+          if (view.phase !== 'summary') return;
+          nextView = intro;
+          break;
       }
     }
     if (nextView === view) return;
@@ -62,11 +67,18 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     let firstCandidate: HTMLButtonElement | undefined;
     let progress = '';
     switch (view.phase) {
-      case 'intro':
+      case 'intro': {
         heading.textContent = bank[0]?.source.exam ?? '基本情報技術者試験';
         paragraph('過去問の答えを一文字ずつ選びます。違う文字を選ぶと、その問題は不正解になります。時間制限はありません。');
-        button('開始', { type: 'start' });
+        const controls = document.createElement('div');
+        controls.className = 'controls';
+        for (const length of [10, 30] as const) {
+          if (length <= view.bankSize) button(length + '問で開始', { type: 'start', length }, controls);
+        }
+        button('全問で開始', { type: 'start', length: 'all' }, controls);
+        body.append(controls);
         break;
+      }
       case 'question': {
         heading.textContent = '問題 ' + (view.index + 1) + ' / ' + view.queue.length;
         paragraph(view.question.prompt).className = 'prompt';
@@ -115,7 +127,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         const controls = document.createElement('div');
         controls.className = 'controls';
         if (score.retryable > 0) button('再練習', { type: 'retry' }, controls);
-        button('全問やり直し', { type: 'restart' }, controls);
+        button('新しく始める', { type: 'newRound' }, controls);
         body.append(controls);
         break;
       }

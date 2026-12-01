@@ -10,6 +10,20 @@ const questions: readonly Question[] = [
   { id: 'morning', prompt: '旧試験の出典を確認するテスト問題。', answer: 'スタブ', reading: 'すたぶ', input: 'スタブ', hint: null, explanation: '旧試験の表示を確認するテスト問題の解説。', source: sourceOld },
 ];
 
+const longBank: readonly Question[] = [
+  ...questions,
+  ...Array.from({ length: 28 }, (_, i): Question => ({
+    ...questions[0], id: 'extra-' + i, prompt: 'テスト問題：' + i, source: { ...sourceA, number: i + 3 },
+  })),
+];
+
+async function useLongBank(page: Page): Promise<void> {
+  await page.route('**/dist/src/questions.js', (route) => route.fulfill({
+    contentType: 'text/javascript; charset=utf-8',
+    body: 'export const questions = ' + JSON.stringify(longBank) + ';',
+  }));
+}
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     Math.random = () => Number(sessionStorage.getItem('quiz-test-random') ?? 0.99);
@@ -30,7 +44,7 @@ async function setRandom(page: Page, value: number) {
 async function start(page: Page, random = 0.99) {
   await page.goto('/');
   await setRandom(page, random);
-  await page.getByRole('button', { name: '開始' }).click();
+  await page.getByRole('button', { name: '全問で開始' }).click();
 }
 async function next(page: Page) {
   await page.getByRole('button', { name: '次へ' }).click();
@@ -157,7 +171,8 @@ test('summary, ordered retry, fresh shuffle, no retry after full success, and re
   }
   await expect(page.getByText('正解 0 / ' + (questions.length - 1) + ' 問')).toBeVisible();
   await setRandom(page, 0.99);
-  await page.getByRole('button', { name: '全問やり直し' }).click();
+  await page.getByRole('button', { name: '新しく始める' }).click();
+  await page.getByRole('button', { name: '全問で開始' }).click();
   for (const q of questions) {
     await expect(page.locator('.prompt')).toHaveText(q.prompt);
     await finish(page, q, 'correct');
@@ -165,18 +180,43 @@ test('summary, ordered retry, fresh shuffle, no retry after full success, and re
   }
   await expect(page.getByText('正解 ' + questions.length + ' / ' + questions.length + ' 問')).toBeVisible();
   await expect(page.getByRole('button', { name: '再練習' })).toHaveCount(0);
-  await page.getByRole('button', { name: '全問やり直し' }).click();
+  await page.getByRole('button', { name: '新しく始める' }).click();
+  await page.getByRole('button', { name: '全問で開始' }).click();
   await candidate(page, splitAnswer(questions[0].input)[0]).click();
   await page.reload();
-  await expect(page.getByRole('button', { name: '開始' })).toBeVisible();
-  await page.getByRole('button', { name: '開始' }).click();
+  await expect(page.getByRole('button', { name: '全問で開始' })).toBeVisible();
+  await page.getByRole('button', { name: '全問で開始' }).click();
   await expect(page.getByRole('status')).toHaveText('全2文字中0文字入力済み');
+});
+
+test('10-question practice ends and retries the same subset before a new length is selected', async ({ page }) => {
+  await useLongBank(page);
+  await page.goto('/');
+  await setRandom(page, 0);
+  await page.getByRole('button', { name: '10問で開始', exact: true }).click();
+  const expected = longBank.slice(1, 11);
+  for (let round = 0; round < 2; round++) {
+    for (const [i, q] of expected.entries()) {
+      await expect(heading(page)).toHaveText('問題 ' + (i + 1) + ' / 10');
+      await expect(page.locator('.prompt')).toHaveText(q.prompt);
+      await finish(page, q, 'skip');
+      await next(page);
+    }
+    await expect(page.getByText('正解 0 / 10 問')).toBeVisible();
+    if (round === 0) await page.getByRole('button', { name: '再練習', exact: true }).click();
+  }
+  await page.getByRole('button', { name: '新しく始める', exact: true }).click();
+  await page.getByRole('button', { name: '30問で開始', exact: true }).click();
+  await expect(heading(page)).toHaveText('問題 1 / 30');
+  await page.reload();
+  await page.getByRole('button', { name: '全問で開始', exact: true }).click();
+  await expect(heading(page)).toHaveText('問題 1 / 31');
 });
 
 test('keyboard updates focus and preserves the live progress region', async ({ page }) => {
   await page.goto('/');
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: '開始' })).toBeFocused();
+  await expect(page.getByRole('button', { name: '全問で開始' })).toBeFocused();
   await page.keyboard.press('Enter');
   await multiQuestion(page);
   await expect(heading(page)).toBeFocused();
@@ -256,12 +296,15 @@ test.describe('narrow touch viewport', () => {
   }
 
   test('all quiz screens fit and a tap advances one character', async ({ page }) => {
+    await useLongBank(page);
     await page.goto('.');
-    await expect(page.getByRole('button', { name: '開始' })).toBeVisible();
+    for (const label of ['10問で開始', '30問で開始', '全問で開始']) {
+      await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
+    }
     await expectTouchLayout(page);
-    await page.getByRole('button', { name: '開始' }).tap();
+    await page.getByRole('button', { name: '10問で開始', exact: true }).tap();
 
-    for (const [i, question] of questions.entries()) {
+    for (const [i, question] of longBank.slice(0, 10).entries()) {
       const answer = splitAnswer(question.input);
       await expect(page.locator('.prompt')).toHaveText(question.prompt);
       await expectTouchLayout(page);
@@ -279,7 +322,7 @@ test.describe('narrow touch viewport', () => {
 
     await expect(heading(page)).toHaveText('集計');
     await expect(page.getByRole('button', { name: '再練習', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: '全問やり直し', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '新しく始める', exact: true })).toBeVisible();
     await expectTouchLayout(page);
   });
 
@@ -335,7 +378,7 @@ test.describe('narrow touch viewport', () => {
       await next(page);
     }
     await expect(heading(page)).toHaveText('集計');
-    const restart = page.getByRole('button', { name: '全問やり直し', exact: true });
+    const restart = page.getByRole('button', { name: '新しく始める', exact: true });
     await page.evaluate(() => { document.documentElement.style.fontSize = '64px'; });
     const label = await restart.evaluate((button) => {
       const box = button.getBoundingClientRect();
