@@ -40,9 +40,12 @@ test('a shuffled round, two ordered retries, and a fresh full shuffle', () => {
 });
 
 test('registered bank meets its structure and each question is presented once with its source', () => {
-  assert.deepEqual(new Set(questions.map((q) => q.source.section)), new Set(['科目A', '午前']));
+  assert.deepEqual(new Set(questions.map((q) => q.source.section)), new Set(['科目A', '午前', '修了試験']));
   assert.equal(new Set(questions.map((q) => q.id)).size, questions.length);
-  const sourceKeys = questions.map(({ source }) => JSON.stringify([source.year, source.period ?? '', source.section, source.number]));
+  assert.equal(new Set(questions.map((q) => q.prompt)).size, questions.length);
+  const sourceKeys = questions.map(({ source }) => JSON.stringify(source.section === '修了試験'
+    ? [source.section, source.url, source.number]
+    : [source.year, source.period ?? '', source.section, source.number]));
   assert.equal(new Set(sourceKeys).size, questions.length);
   for (const q of questions) {
     for (const value of [q.id, q.prompt, q.answer, q.reading, q.input, q.explanation, q.source.year, q.source.exam, q.source.section]) assert.ok(value.trim());
@@ -51,6 +54,12 @@ test('registered bank meets its structure and each question is presented once wi
       assert.ok(makeCandidates(ch, random).includes(ch), q.id);
     }
     assert.ok(q.hint === null || q.hint.trim());
+    if (q.source.section === '修了試験') {
+      assert.match(q.source.period ?? '', /^\d{4}年(?:[1-9]|1[0-2])月$/, q.id);
+      const url = new URL(q.source.url);
+      assert.equal(url.hostname, 'www.ipa.go.jp', q.id);
+      assert.match(url.pathname, /^\/shiken\/about\/.*\/tokurei_Mondai_\d{6,8}_FE\.pdf$/i, q.id);
+    }
     if (q.source.section === '午前') assert.ok(q.source.period?.trim(), q.id);
     if (q.source.period !== undefined) assert.ok(q.source.period.trim(), q.id);
     assert.ok(Number.isInteger(q.source.number) && q.source.number > 0);
