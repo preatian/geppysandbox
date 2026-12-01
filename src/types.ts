@@ -35,8 +35,9 @@ export interface Session {
 }
 
 export type QuizState = Session & (
+  | { phase: 'thinking'; question: Question; token: symbol }
   | { phase: 'question'; question: Question; position: number; candidates: readonly string[]; token: symbol }
-  | { phase: 'result'; question: Question; outcome: Outcome }
+  | { phase: 'result'; question: Question; outcome: Outcome; timedOut: boolean }
   | { phase: 'summary' }
 );
 

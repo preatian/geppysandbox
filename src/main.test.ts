@@ -2,12 +2,15 @@ import { expect, test } from '@playwright/test';
 import type { QuizActions } from './main.js';
 import type { Question, QuizState } from './types.js';
 
-test('screen module starts, forwards old tokens, and preserves the current rendering', async ({ page }) => {
+test.beforeEach(async ({ page }) => {
   await page.route('**/screen-fixture', (route) => route.fulfill({
     contentType: 'text/html',
     body: '<!doctype html><main id="fixture"></main><p role="status" id="fixture-status"></p>',
   }));
   await page.goto('/screen-fixture');
+});
+
+test('screen module starts, forwards current tokens, and preserves the current rendering', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const modulePath = '/dist/src/main.js';
     const { mount } = await import(modulePath) as typeof import('./main.js');
@@ -18,15 +21,20 @@ test('screen module starts, forwards old tokens, and preserves the current rende
     const other: Question = { ...q, id: 'first-in-bank', prompt: '登録順で先頭の問題' };
     const bank = [other, q, ...Array.from({ length: 28 }, (_, i) => ({ ...q, id: String(i) }))];
     const core = { queue: [q, other], index: 0, attempts: [] };
+    const thinkingToken = Symbol();
+    const thinking: QuizState = { ...core, phase: 'thinking', question: q, token: thinkingToken };
     const old = Symbol();
     const fresh = Symbol();
     const first: QuizState = { ...core, phase: 'question', question: q, position: 0, token: old, candidates: ['あ', 'か', 'さ', 'た'] };
     const second: QuizState = { ...core, phase: 'question', question: q, position: 1, token: fresh, candidates: ['い', 'き', 'し', 'ち'] };
-    const done: QuizState = { ...core, phase: 'result', question: q, outcome: 'correct' };
+    const done: QuizState = { ...core, phase: 'result', question: q, outcome: 'correct', timedOut: false };
     let startedWithBank = false;
+    let revealedWithToken = false;
     const seen: Array<{ char: string; token: symbol }> = [];
     const quiz: QuizActions = {
-      start(input, length) { startedWithBank = input === bank && length === 10; return first; },
+      start(input, length) { startedWithBank = input === bank && length === 10; return thinking; },
+      reveal(state, token) { revealedWithToken = state === thinking && token === thinkingToken; return first; },
+      timeout: (s) => s,
       choose(state, char, token) {
         seen.push({ char, token });
         if (state === first && token === old) return second;
@@ -52,7 +60,9 @@ test('screen module starts, forwards old tokens, and preserves the current rende
     findButton('10問で開始').click();
     const prompt = root.querySelector('.prompt')?.textContent;
     const firstFocus = document.activeElement === root.querySelector('h1');
+    findButton('わかった').click();
     const oldButton = findButton('あ');
+    const revealedFocus = document.activeElement === oldButton;
     oldButton.click();
     const newButton = findButton('い');
     const partialFocus = document.activeElement === newButton;
@@ -61,11 +71,12 @@ test('screen module starts, forwards old tokens, and preserves the current rende
     const partialPrompt = root.querySelector('.prompt')?.textContent;
     oldButton.click();
     const buttonUnchanged = findButton('い') === newButton;
-    const oldForwarded = seen.length === 2 && seen[1]?.token === old && seen[1]?.char === 'あ';
+    const oldIgnored = seen.length === 1 && seen[0]?.token === old && seen[0]?.char === 'あ';
     newButton.click();
+    const newForwarded = seen.length === 2 && seen[1]?.token === fresh && seen[1]?.char === 'い';
     return {
       intro, buttonsFor, startedWithBank, prompt, firstFocus, partialFocus, partialProgress, partialPrompt, partialSlots, buttonUnchanged,
-      oldForwarded, sameStatus: status === document.querySelector('#fixture-status'), finalProgress: status.textContent,
+      revealedWithToken, revealedFocus, oldIgnored, newForwarded, sameStatus: status === document.querySelector('#fixture-status'), finalProgress: status.textContent,
       resultFocus: document.activeElement === root.querySelector('h1'),
     };
   });
@@ -74,6 +85,77 @@ test('screen module starts, forwards old tokens, and preserves the current rende
     buttonsFor: [['全問で開始'], ['10問で開始', '全問で開始'], ['10問で開始', '全問で開始'], ['10問で開始', '30問で開始', '全問で開始']],
     startedWithBank: true, prompt: 'テスト用問題', firstFocus: true,
     partialFocus: true, partialProgress: '全2文字中1文字入力済み', partialPrompt: 'テスト用問題', partialSlots: 'あ＿', buttonUnchanged: true,
-    oldForwarded: true, sameStatus: true, finalProgress: '', resultFocus: true,
+    revealedWithToken: true, revealedFocus: true, oldIgnored: true, newForwarded: true, sameStatus: true, finalProgress: '', resultFocus: true,
   });
 });
+
+
+for (const [operation, elapsed] of [
+  ['correct', 4999], ['correct', 5000], ['correct', 5001], ['skip', 5000], ['skip', 5001],
+] as const) {
+  test(`screen checks the deadline before ${operation} at ${elapsed} ms even with delayed callbacks`, async ({ page }) => {
+    const actual = await page.evaluate(async ({ operation, elapsed }) => {
+      const mainPath = '/dist/src/main.js';
+      const quizPath = '/dist/src/quiz.js';
+      const { mount } = await import(mainPath) as typeof import('./main.js');
+      const rules = await import(quizPath) as typeof import('./quiz.js');
+      const q: Question = {
+        id: 'timed', input: 'あい', answer: 'あい', reading: 'あい', prompt: '問題', hint: null, explanation: '解説',
+        source: { year: '年度', exam: '試験', section: '科目', number: 1, url: 'https://example.com/', adapted: false },
+      };
+      const root = document.querySelector<HTMLElement>('#fixture')!;
+      const status = document.querySelector<HTMLElement>('#fixture-status')!;
+      let now = 0;
+      Object.defineProperty(performance, 'now', { configurable: true, value: () => now });
+      const timers = new Map<number, () => void>();
+      let lastTimer = 0;
+      Object.defineProperty(window, 'setTimeout', { configurable: true, value: (handler: () => void) => {
+        timers.set(++lastTimer, handler);
+        return lastTimer;
+      } });
+      Object.defineProperty(window, 'clearTimeout', { configurable: true, value: (id?: number) => {
+        if (id !== undefined) timers.delete(id);
+      } });
+      const operations: string[] = [];
+      mount(root, status, [q], {
+        ...rules,
+        choose(state, char, token) { operations.push('choose'); return rules.choose(state, char, token); },
+        skip(state, token) { operations.push('skip'); return rules.skip(state, token); },
+        timeout(state, token) { operations.push('timeout'); return rules.timeout(state, token); },
+      });
+      const button = (label: string) => Array.from(root.querySelectorAll('button')).find((el) => el.textContent === label)!;
+      button('全問で開始').click();
+      button('わかった').click();
+      const action = button(operation === 'correct' ? 'あ' : 'わからない');
+      const first = root.querySelector('[role=group] button');
+      const queued = timers.get(lastTimer)!;
+      now = 1000;
+      queued();
+      const tick = {
+        text: root.querySelector('.countdown')?.textContent,
+        sameCandidate: root.querySelector('[role=group] button') === first,
+        sameFocus: document.activeElement === first,
+      };
+      const stale = timers.get(lastTimer)!;
+      now = elapsed;
+      action.click();
+      stale();
+      action.click();
+      return {
+        operations, tick, heading: root.querySelector('h1')?.textContent,
+        isTimedOut: Array.from(root.querySelectorAll('p')).some((el) => el.textContent === '時間切れ'),
+        remaining: root.querySelector('.countdown')?.textContent,
+        progress: status.textContent,
+      };
+    }, { operation, elapsed });
+    const accepted = elapsed < 5000;
+    expect(actual).toEqual({
+      operations: [accepted ? 'choose' : 'timeout'],
+      tick: { text: '残り4秒', sameCandidate: true, sameFocus: true },
+      heading: accepted ? '問題 1 / 1' : '不正解',
+      isTimedOut: !accepted,
+      remaining: accepted ? '残り5秒' : undefined,
+      progress: accepted ? '全2文字中1文字入力済み' : '',
+    });
+  });
+}

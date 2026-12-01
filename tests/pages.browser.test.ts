@@ -41,6 +41,9 @@ test('the project URL serves a working quiz without sign-in', async ({ page, bas
   const matching = questions.filter((question) => question.prompt === shown);
   expect(matching, 'The displayed prompt must identify a registered question').toHaveLength(1);
   const first = matching[0];
+  await expect(page.getByRole('group', { name: '文字候補' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'わかった', exact: true }).click();
+  await expect(page.locator('.countdown')).toBeVisible();
   const choices = page.getByRole('group', { name: '文字候補' });
   for (const char of splitAnswer(first.input)) {
     await choices.getByRole('button', { name: char, exact: true }).click();
@@ -133,6 +136,7 @@ async function start(page: Page, url: string, label: string) {
 }
 
 async function answer(page: Page, label: string) {
+  await page.getByRole('button', { name: 'わかった', exact: true }).click();
   const choices = page.getByRole('group', { name: '文字候補' });
   await choices.getByRole('button', { name: label === '旧版' ? 'A' : 'B', exact: true }).click();
   await expect(page.getByRole('heading', { name: `正解（${label}）`, exact: true })).toBeVisible();
