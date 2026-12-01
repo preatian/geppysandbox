@@ -42,9 +42,17 @@ jobs:
         shell: bash
         run: |
           preview=$(mktemp -d)
-          site="$preview/geppysandbox"
-          mkdir "$site"
-          cp --parents index.html dist/src/{main,questions,quiz}.js "$site"
+          published="https://preatian.github.io/geppysandbox/"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            old=$(mktemp -d)
+            cp --parents index.html dist/src/{main,questions,quiz}.js "$old"
+            python3 -m http.server 4175 --bind 127.0.0.1 --directory "$old" &
+            server=$!
+            trap 'kill "$server"' EXIT
+            published="http://127.0.0.1:4175/"
+            curl --fail --silent --show-error --retry 5 --retry-connrefused --output /dev/null "${published}index.html"
+          fi
+          node scripts/prepare-pages.mjs "$preview/geppysandbox" "$published"
           echo "PAGES_PREVIEW_ROOT=$preview" >> "$GITHUB_ENV"
       - name: Test Pages files and browser flow
         run: npx playwright test --config tests/pages.config.ts
