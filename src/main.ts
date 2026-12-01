@@ -2,19 +2,56 @@ import { questions } from './questions.js';
 import * as rules from './quiz.js';
 import type { Question, QuizState, RoundLength } from './types.js';
 
+const letterTimeMs = 5000;
+
 type View = { phase: 'intro'; bankSize: number } | QuizState;
 type Action =
   | { type: 'start'; length: RoundLength }
   | { type: 'next' | 'retry' | 'newRound' }
   | { type: 'choose'; char: string; token: symbol }
-  | { type: 'skip'; token: symbol };
+  | { type: 'reveal' | 'skip'; token: symbol };
 
-export type QuizActions = Pick<typeof rules, 'start' | 'choose' | 'skip' | 'next' | 'retry' | 'summarize'>;
+export type QuizActions = Pick<typeof rules, 'start' | 'reveal' | 'choose' | 'timeout' | 'skip' | 'next' | 'retry' | 'summarize'>;
 
 export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Question[], quiz: QuizActions = rules): void {
   const intro: View = { phase: 'intro', bankSize: bank.length };
   let view: View = intro;
+  let countdown: { token: symbol; deadline: number; timer?: number } | undefined;
+
+  function show(nextView: View): void {
+    if (nextView === view) return;
+    if (countdown) window.clearTimeout(countdown.timer);
+    countdown = undefined;
+    const previous = view;
+    view = nextView;
+    render(root, status, previous, view, dispatch);
+    if (view.phase === 'question') {
+      countdown = { token: view.token, deadline: performance.now() + letterTimeMs };
+      updateCountdown(view.token);
+    }
+  }
+
+  function updateCountdown(token: symbol): void {
+    if (!countdown || countdown.token !== token || view.phase !== 'question' || view.token !== token) return;
+    const remaining = countdown.deadline - performance.now();
+    if (remaining <= 0) {
+      show(quiz.timeout(view, token));
+      return;
+    }
+    const seconds = Math.ceil(remaining / 1000);
+    const display = root.querySelector('.countdown');
+    if (display && display.textContent !== '残り' + seconds + '秒') display.textContent = '残り' + seconds + '秒';
+    countdown.timer = window.setTimeout(() => updateCountdown(token), Math.ceil(remaining - (seconds - 1) * 1000));
+  }
+
   function dispatch(action: Action): void {
+    if ('token' in action) {
+      if ((view.phase !== 'thinking' && view.phase !== 'question') || view.token !== action.token) return;
+      if (view.phase === 'question' && countdown?.token === action.token && performance.now() >= countdown.deadline) {
+        updateCountdown(action.token);
+        return;
+      }
+    }
     let nextView: View;
     if (view.phase === 'intro') {
       if (action.type !== 'start') return;
@@ -22,6 +59,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     } else {
       switch (action.type) {
         case 'start': return;
+        case 'reveal': nextView = quiz.reveal(view, action.token); break;
         case 'choose': nextView = quiz.choose(view, action.char, action.token); break;
         case 'skip': nextView = quiz.skip(view, action.token); break;
         case 'next': nextView = quiz.next(view); break;
@@ -32,10 +70,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
           break;
       }
     }
-    if (nextView === view) return;
-    const previous = view;
-    view = nextView;
-    render(root, status, previous, view, dispatch);
+    show(nextView);
   }
   render(root, status, null, view, dispatch);
 
@@ -69,7 +104,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     switch (view.phase) {
       case 'intro': {
         heading.textContent = bank[0]?.source.exam ?? '基本情報技術者試験';
-        paragraph('過去問の答えを一文字ずつ選びます。違う文字を選ぶと、その問題は不正解になります。時間制限はありません。');
+        paragraph('過去問の答えを一文字ずつ選びます。「わかった」を押すと文字候補が出ます。一文字につき5秒で、誤答や時間切れは不正解になります。');
         const controls = document.createElement('div');
         controls.className = 'controls';
         for (const length of [10, 30] as const) {
@@ -79,10 +114,19 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         body.append(controls);
         break;
       }
+      case 'thinking':
       case 'question': {
         heading.textContent = '問題 ' + (view.index + 1) + ' / ' + view.queue.length;
         paragraph(view.question.prompt).className = 'prompt';
         if (view.question.hint !== null) paragraph(view.question.hint);
+        if (view.phase === 'thinking') {
+          const controls = document.createElement('div');
+          controls.className = 'controls';
+          button('わかった', { type: 'reveal', token: view.token }, controls);
+          button('わからない', { type: 'skip', token: view.token }, controls);
+          body.append(controls);
+          break;
+        }
         const chars = rules.splitAnswer(view.question.input);
         const slots = document.createElement('div');
         slots.className = 'slots';
@@ -93,6 +137,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
           slots.append(slot);
         });
         body.append(slots);
+        paragraph('残り5秒').className = 'countdown';
         const controls = document.createElement('div');
         controls.className = 'controls';
         controls.setAttribute('role', 'group');
@@ -108,6 +153,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
       }
       case 'result': {
         heading.textContent = { correct: '正解', wrong: '不正解', skipped: 'わからない' }[view.outcome];
+        if (view.timedOut) paragraph('時間切れ');
         const { answer, reading, explanation, source } = view.question;
         paragraph('正答：' + answer + '（' + reading + '）');
         paragraph(explanation);
@@ -133,8 +179,8 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
       }
     }
     root.replaceChildren(body);
-    if (previous?.phase !== view.phase) heading.focus();
-    else if (view.phase === 'question' && previous.phase === 'question' && previous.question.id === view.question.id && view.position > previous.position) firstCandidate?.focus();
+    if (firstCandidate) firstCandidate.focus();
+    else if (previous?.phase !== view.phase) heading.focus();
     if (status.textContent !== progress) status.textContent = progress;
   }
 }

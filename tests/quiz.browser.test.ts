@@ -34,6 +34,9 @@ test.beforeEach(async ({ page }) => {
   }));
 });
 
+const reveal = (page: Page) => page.getByRole('button', { name: 'わかった', exact: true });
+const skip = (page: Page) => page.getByRole('button', { name: 'わからない', exact: true });
+const countdown = (page: Page) => page.locator('.countdown');
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const candidate = (page: Page, char: string) => page.getByRole('group', { name: '文字候補' }).getByRole('button', { name: char, exact: true });
 const choices = (page: Page) => page.getByRole('group', { name: '文字候補' }).getByRole('button');
@@ -41,17 +44,20 @@ const choices = (page: Page) => page.getByRole('group', { name: '文字候補' }
 async function setRandom(page: Page, value: number) {
   await page.evaluate((value) => sessionStorage.setItem('quiz-test-random', String(value)), value);
 }
-async function start(page: Page, random = 0.99) {
+async function start(page: Page, random = 0.99, paused = false) {
   await page.goto('/');
   await setRandom(page, random);
-  await page.getByRole('button', { name: '全問で開始' }).click();
+  const button = page.getByRole('button', { name: '全問で開始' });
+  if (paused) await clickAtClock(button);
+  else await button.click();
 }
 async function next(page: Page) {
   await page.getByRole('button', { name: '次へ' }).click();
 }
 async function finish(page: Page, q: Question, outcome: 'correct' | 'wrong' | 'skip') {
-  if (outcome === 'skip') await page.getByRole('button', { name: 'わからない' }).click();
-  else if (outcome === 'wrong') {
+  if (outcome === 'skip') { await skip(page).click(); return; }
+  await reveal(page).click();
+  if (outcome === 'wrong') {
     const wrong = (await choices(page).allTextContents()).find((ch) => ch !== splitAnswer(q.input)[0]);
     expect(wrong).toBeDefined();
     await candidate(page, wrong!).click();
@@ -69,29 +75,85 @@ async function multiQuestion(page: Page): Promise<Question> {
   return questions[i];
 }
 
-test('served app shows its first prompt immediately and does not advance with time', async ({ page }) => {
-  await page.clock.install();
-  await start(page);
-  await expect(page.locator('.prompt')).toHaveText(questions[0].prompt);
-  await expect(choices(page)).toHaveCount(4);
-  expect(new Set(await choices(page).allTextContents()).size).toBe(4);
+async function pauseClock(page: Page) {
+  const startTime = new Date('2026-01-01T00:00:00Z');
+  await page.clock.install({ time: startTime });
+  await page.clock.pauseAt(new Date(startTime.getTime() + 60_000));
+}
+
+const clickAtClock = (button: ReturnType<typeof reveal>) => button.evaluate((el) => (el as HTMLButtonElement).click());
+
+test('thinking is unlimited and each revealed letter has its own five seconds', async ({ page }) => {
+  await pauseClock(page);
+  await start(page, 0.99, true);
+  const q = questions[0];
+  await expect(page.locator('.prompt')).toHaveText(q.prompt);
+  await expect(reveal(page)).toBeVisible();
+  await expect(skip(page)).toBeVisible();
+  await expect(choices(page)).toHaveCount(0);
+  await expect(countdown(page)).toHaveCount(0);
   await expect(page.getByText('正答：', { exact: false })).toHaveCount(0);
-  await expect(page.getByText(questions[0].explanation, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(q.explanation, { exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: '元資料' })).toHaveCount(0);
   await expect(page.getByRole('textbox')).toHaveCount(0);
-  const q = await multiQuestion(page);
-  async function unchangedAfterTime() {
-    const order = await choices(page).allTextContents();
-    const progress = await page.getByRole('status').textContent();
-    const prompt = await page.locator('.prompt').textContent();
-    await page.clock.runFor(60_000);
-    await expect(page.locator('.prompt')).toHaveText(prompt!);
-    await expect(page.getByRole('status')).toHaveText(progress!);
-    await expect(choices(page)).toHaveText(order);
+  await page.clock.runFor(60_000);
+  await expect(page.locator('.prompt')).toHaveText(q.prompt);
+  await expect(choices(page)).toHaveCount(0);
+
+  await clickAtClock(reveal(page));
+  await expect(choices(page)).toHaveCount(4);
+  expect(new Set(await choices(page).allTextContents()).size).toBe(4);
+  await expect(countdown(page)).toHaveText('残り5秒');
+  await page.clock.runFor(4900);
+  await expect(countdown(page)).toHaveText('残り1秒');
+  const letters = splitAnswer(q.input);
+  await clickAtClock(candidate(page, letters[0]));
+  await expect(countdown(page)).toHaveText('残り5秒');
+  await page.clock.runFor(4900);
+  await clickAtClock(candidate(page, letters[1]));
+  await expect(heading(page)).toHaveText('正解');
+});
+
+test('a five-second timeout on either letter stays wrong and is included in retry', async ({ page }) => {
+  await pauseClock(page);
+  await start(page, 0.99, true);
+  await clickAtClock(reveal(page));
+  await page.clock.runFor(4999);
+  await expect(choices(page)).toHaveCount(4);
+  await page.clock.runFor(1);
+  await expect(heading(page)).toHaveText('不正解');
+  await expect(page.getByText('時間切れ', { exact: true })).toBeVisible();
+  await expect(choices(page)).toHaveCount(0);
+  await page.clock.runFor(10_000);
+  await expect(heading(page)).toHaveText('不正解');
+  await clickAtClock(page.getByRole('button', { name: '次へ' }));
+
+  await expect(page.locator('.prompt')).toHaveText(questions[1].prompt);
+  await page.clock.runFor(10_000);
+  await expect(reveal(page)).toBeVisible();
+  await expect(choices(page)).toHaveCount(0);
+  await clickAtClock(reveal(page));
+  await page.clock.runFor(4500);
+  await clickAtClock(candidate(page, splitAnswer(questions[1].input)[0]));
+  await page.clock.runFor(4999);
+  await expect(choices(page)).toHaveCount(4);
+  await page.clock.runFor(1);
+  await expect(heading(page)).toHaveText('不正解');
+  await expect(page.getByText('時間切れ', { exact: true })).toBeVisible();
+  await clickAtClock(page.getByRole('button', { name: '次へ' }));
+
+  await clickAtClock(skip(page));
+  await clickAtClock(page.getByRole('button', { name: '次へ' }));
+  await expect(page.getByText('正解 0 / 3 問')).toBeVisible();
+  await clickAtClock(page.getByRole('button', { name: '再練習' }));
+  for (const q of questions.slice(0, 2)) {
+    await page.clock.runFor(10_000);
+    await expect(page.locator('.prompt')).toHaveText(q.prompt);
+    await expect(choices(page)).toHaveCount(0);
+    await expect(countdown(page)).toHaveCount(0);
+    await clickAtClock(skip(page));
+    await clickAtClock(page.getByRole('button', { name: '次へ' }));
   }
-  await unchangedAfterTime();
-  await candidate(page, splitAnswer(q.input)[0]).click();
-  await unchangedAfterTime();
 });
 
 test('PaaS advances even when the two lowercase draws produce the same choices', async ({ page }) => {
@@ -116,6 +178,7 @@ test('PaaS advances even when the two lowercase draws produce the same choices',
     for (const ch of shown) expect(ch).toMatch(/^[a-z]$/);
     return shown.sort();
   }
+  await reveal(page).click();
   await candidate(page, 'P').click();
   await expectProgress('P');
   const second = await lowercaseChoices();
@@ -144,11 +207,18 @@ test('all three outcomes keep their result and show the registered answer and so
     await expect(source.getByRole('link', { name: '元資料' })).toHaveAttribute('href', q.source.url);
     if (q.source.adapted) await expect(source).toContainText('加工');
     await expect(choices(page)).toHaveCount(0);
+    await expect(page.getByText('時間切れ', { exact: true })).toHaveCount(0);
     await page.clock.runFor(60_000);
     await expect(heading(page)).toHaveText(label);
     await next(page);
   }
   await expect(heading(page)).toHaveText('集計');
+  await page.getByRole('button', { name: '再練習' }).click();
+  await reveal(page).click();
+  await skip(page).click();
+  await expect(heading(page)).toHaveText('わからない');
+  await page.clock.runFor(10_000);
+  await expect(heading(page)).toHaveText('わからない');
 });
 
 test('summary, ordered retry, fresh shuffle, no retry after full success, and reload', async ({ page }) => {
@@ -182,10 +252,14 @@ test('summary, ordered retry, fresh shuffle, no retry after full success, and re
   await expect(page.getByRole('button', { name: '再練習' })).toHaveCount(0);
   await page.getByRole('button', { name: '新しく始める' }).click();
   await page.getByRole('button', { name: '全問で開始' }).click();
+  await reveal(page).click();
   await candidate(page, splitAnswer(questions[0].input)[0]).click();
   await page.reload();
   await expect(page.getByRole('button', { name: '全問で開始' })).toBeVisible();
   await page.getByRole('button', { name: '全問で開始' }).click();
+  await expect(choices(page)).toHaveCount(0);
+  await expect(page.getByRole('status')).toBeEmpty();
+  await reveal(page).click();
   await expect(page.getByRole('status')).toHaveText('全2文字中0文字入力済み');
 });
 
@@ -220,6 +294,10 @@ test('keyboard updates focus and preserves the live progress region', async ({ p
   await page.keyboard.press('Enter');
   await multiQuestion(page);
   await expect(heading(page)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(reveal(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(choices(page).first()).toBeFocused();
   const status = page.getByRole('status');
   await status.evaluate((el) => el.setAttribute('data-original', 'true'));
   const q = questions.find((x) => splitAnswer(x.input).length >= 2)!;
@@ -310,6 +388,8 @@ test.describe('narrow touch viewport', () => {
       await expectTouchLayout(page);
       if (i === 0) {
         expect(answer.length).toBeGreaterThan(1);
+        await reveal(page).tap();
+        await expectTouchLayout(page);
         await candidate(page, answer[0]).tap();
         await expect(page.getByRole('status')).toHaveText('全' + answer.length + '文字中1文字入力済み');
         await expectTouchLayout(page);
@@ -327,9 +407,13 @@ test.describe('narrow touch viewport', () => {
   });
 
   test('candidate row grows, caps and returns to desktop size without losing an answer', async ({ page }) => {
-    await start(page);
+    await pauseClock(page);
+    await start(page, 0.99, true);
     const q = await multiQuestion(page);
-    await candidate(page, splitAnswer(q.input)[0]).tap();
+    await clickAtClock(reveal(page));
+    await clickAtClock(candidate(page, splitAnswer(q.input)[0]));
+    await page.clock.runFor(1100);
+    await expect(countdown(page)).toHaveText('残り4秒');
     const order = await choices(page).allTextContents();
     const progress = '全' + splitAnswer(q.input).length + '文字中1文字入力済み';
     const initial = await expectCandidateRow(page);
@@ -337,6 +421,7 @@ test.describe('narrow touch viewport', () => {
     for (const width of [390, 600, 601, 320]) {
       await page.setViewportSize({ width, height: 640 });
       await expect(choices(page)).toHaveText(order);
+      await expect(countdown(page)).toHaveText('残り4秒');
       await expect(page.getByRole('status')).toHaveText(progress);
       if (width === 601) {
         const desktop = await choices(page).evaluateAll((buttons) => buttons.map((button) => {
@@ -360,10 +445,12 @@ test.describe('narrow touch viewport', () => {
   test('short screens scroll to the unchanged candidate row', async ({ page }) => {
     await start(page);
     const q = await multiQuestion(page);
+    await reveal(page).tap();
     const size = await expectCandidateRow(page);
     await page.setViewportSize({ width: 320, height: 200 });
     expect(await expectCandidateRow(page)).toBe(size);
     const correct = candidate(page, splitAnswer(q.input)[0]);
+    await page.evaluate(() => window.scrollTo(0, 0));
     const box = (await correct.boundingBox())!;
     expect(box.y + box.height).toBeGreaterThan(200);
     await correct.tap();
