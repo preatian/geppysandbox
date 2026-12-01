@@ -26,8 +26,9 @@ export interface Attempt {
   outcome: Outcome;
 }
 
+export type RoundLength = 10 | 30 | 'all';
+
 export interface Session {
-  all: readonly Question[];
   queue: readonly Question[];
   index: number;
   attempts: readonly Attempt[];

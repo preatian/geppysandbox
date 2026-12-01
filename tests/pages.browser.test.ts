@@ -21,7 +21,8 @@ test('Pages artifact contains only the four runtime files', async () => {
 test('the project URL serves a working quiz without sign-in', async ({ page, baseURL }) => {
   const response = await page.goto(baseURL!);
   expect(response?.ok()).toBe(true);
-  await page.getByRole('button', { name: '開始', exact: true }).click();
+  await page.getByRole('button', { name: '10問で開始', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '問題 1 / 10', exact: true })).toBeVisible();
   const shown = await page.locator('.prompt').textContent();
   const matching = questions.filter((question) => question.prompt === shown);
   expect(matching, 'The displayed prompt must identify a registered question').toHaveLength(1);
