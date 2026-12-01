@@ -35,7 +35,7 @@
 
 ## `Outcome`
 
-一問の結果。`'correct'` は全ての文字が正解、`'wrong'` は誤った文字の選択、`'skipped'` は「わからない」を選んだ未回答を表す。
+一問の結果。`'correct'` は全ての文字が正解、`'wrong'` は誤った文字の選択または時間切れ、`'skipped'` は「わからない」を選んだ未回答を表す。
 
 ## `Attempt`
 
@@ -58,8 +58,11 @@
 
 ## `QuizState`
 
-`Session` に、その時点で必要な情報を加えた状態。`phase` で次の3種類を区別する。
+`Session` に、その時点で必要な情報を加えた状態。次の状態を `phase` で区別する。
 
+- `phase: 'thinking'`：「わかった」を押す前。
+  - `question`（`Question`）：現在の問題。
+  - `token`（`symbol`）：この問題の考え中に表示したボタンを識別する値。
 - `phase: 'question'`：文字選択中。
   - `question`（`Question`）：現在の問題。
   - `position`（`number`）：次に選ぶ文字の位置。正規化した入力をコードポイントで数える0始まりの位置。
@@ -68,6 +71,7 @@
 - `phase: 'result'`：現在の問題の結果を表示中。
   - `question`（`Question`）：結果を出した問題。
   - `outcome`（`Outcome`）：その問題の結果。
+  - `timedOut`（`boolean`）：時間切れで不正解になった場合だけ `true`。
 - `phase: 'summary'`：現在の回の集計を表示中。追加プロパティはない。
 
 ## `Random`
