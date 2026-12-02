@@ -9,9 +9,9 @@
     body { margin: 0; padding: clamp(.75rem, 4vw, 2rem); }
     main { max-width: 38rem; margin: auto; padding: clamp(1rem, 4vw, 2rem); background: white; border-radius: 1rem; }
     h1 { font-size: clamp(1.45rem, 5vw, 2.1rem); margin-block: 0 1rem; }
-    .quiz-header { display: flex; align-items: center; gap: .75rem; position: relative; min-height: 56px; }
-    .quiz-header h1 { flex: 1; margin: 0; }
-    .quiz-companion { flex: none; width: 56px; height: 56px; }
+    .quiz-header { position: relative; min-height: 56px; }
+    .quiz-header h1 { margin: 0; }
+    .quiz-companion { display: block; width: min(100%, 160px); height: auto; aspect-ratio: 2 / 3; object-fit: contain; margin: .5rem auto; }
     .quiz-verdict { font-size: 1.35rem; font-weight: bold; }
     .quiz-verdict[data-verdict="pass"] { color: #17655d; }
     .quiz-verdict[data-verdict="fail"] { color: #8a3e5a; }
