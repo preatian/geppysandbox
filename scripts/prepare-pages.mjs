@@ -11,6 +11,15 @@ if (!origin.pathname.endsWith('/') || origin.search || origin.hash || origin.use
 }
 
 const names = ['main.js', 'questions.js', 'quiz.js'];
+const javascript = /^(?:text|application)\/(?:java|ecma)script\b/i;
+const importsSound = /^\s*import\s+(?:[^;'"\r\n]+?\s+from\s+)?(['"])\.\/sound\.js\1\s*;?\s*$/m;
+
+async function loadSet(read) {
+  const files = await Promise.all(names.map(read));
+  const entries = files.map((bytes, i) => [names[i], bytes]);
+  if (importsSound.test(files[0].toString('utf8'))) entries.push(['sound.js', await read('sound.js')]);
+  return entries;
+}
 const legacy = 'dist/src';
 const marker = 'quiz-previous-release';
 const entry = /src="\.\/(dist\/src|releases\/[a-f0-9]{64})\/main\.js"/g;
@@ -19,9 +28,9 @@ const nonce = randomUUID();
 
 function identify(files) {
   const hash = createHash('sha256');
-  for (const [i, name] of names.entries()) {
-    hash.update(`${name}:${files[i].length}\n`);
-    hash.update(files[i]);
+  for (const [name, bytes] of files) {
+    hash.update(`${name}:${bytes.length}\n`);
+    hash.update(bytes);
   }
   return hash.digest('hex');
 }
@@ -40,12 +49,12 @@ async function publishedFile(path, type) {
 
 async function writeSet(dir, files) {
   await mkdir(join(site, dir), { recursive: true });
-  await Promise.all(names.map((name, i) => writeFile(join(site, dir, name), files[i], { flag: 'wx' })));
+  await Promise.all(files.map(([name, bytes]) => writeFile(join(site, dir, name), bytes, { flag: 'wx' })));
 }
 
 const [template, current, oldPage] = await Promise.all([
   readFile(join(input, 'index.html'), 'utf8'),
-  Promise.all(names.map(name => readFile(join(input, legacy, name)))),
+  loadSet(name => readFile(join(input, legacy, name))),
   publishedFile('index.html', /^text\/html\b/i),
 ]);
 const id = identify(current);
@@ -63,7 +72,7 @@ if (oldActive === legacy ? html.includes(marker) : oldMarkers.length !== 1) {
 const oldPrevious = oldMarkers[0]?.[1];
 if (oldActive === `releases/${oldPrevious}`) throw new Error('Previous release matches the active release');
 const retained = oldActive === active ? (oldPrevious === 'legacy' ? legacy : `releases/${oldPrevious}`) : oldActive;
-const oldFiles = await Promise.all(names.map(name => publishedFile(`${retained}/${name}`, /^(?:text|application)\/(?:java|ecma)script\b/i)));
+const oldFiles = await loadSet(name => publishedFile(`${retained}/${name}`, javascript));
 if (retained !== legacy && retained !== `releases/${identify(oldFiles)}`) throw new Error('Retained release digest does not match');
 const retainedId = retained === legacy ? 'legacy' : retained.slice('releases/'.length);
 

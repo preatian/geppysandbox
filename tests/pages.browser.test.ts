@@ -8,7 +8,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { questions } from '../src/questions.js';
 import { splitAnswer } from '../src/quiz.js';
 
-const modules = ['main.js', 'questions.js', 'quiz.js'];
+const oldModules = ['main.js', 'questions.js', 'quiz.js'];
+const newModules = [...oldModules, 'sound.js'];
+type Build = '旧版' | '新版' | '次版';
 const pathFor = (id: string) => id === 'legacy' ? 'dist/src' : `releases/${id}`;
 
 test('Pages artifact contains only the HTML and two coherent runtime sets', async () => {
@@ -20,16 +22,20 @@ test('Pages artifact contains only the HTML and two coherent runtime sets', asyn
   expect(active).toBeTruthy();
   expect(previous).toBeTruthy();
   expect(previous).not.toBe(active);
+  const previousMain = await readFile(join(site, pathFor(previous!), 'main.js'), 'utf8');
+  const expectedPrevious = previousMain.includes("'./sound.js'") ? newModules : oldModules;
   const entries = await readdir(site, { recursive: true, withFileTypes: true });
   expect(entries.filter((entry) => !entry.isDirectory()).map((entry) =>
     entry.isFile() ? join(entry.parentPath, entry.name).slice(site.length + 1) : 'unexpected file type',
-  ).sort()).toEqual(['index.html', ...[active!, previous!].flatMap(id => modules.map(name => `${pathFor(id)}/${name}`))].sort());
-  for (const name of modules) {
+  ).sort()).toEqual(['index.html', ...newModules.map(name => `${pathFor(active!)}/${name}`),
+    ...expectedPrevious.map(name => `${pathFor(previous!)}/${name}`)].sort());
+  for (const name of newModules) {
     expect(await readFile(join(site, pathFor(active!), name))).toEqual(await readFile(join('dist/src', name)));
   }
   const main = await readFile(join(site, pathFor(active!), 'main.js'), 'utf8');
   expect(main).toContain("'./questions.js'");
   expect(main).toContain("'./quiz.js'");
+  expect(main).toContain("'./sound.js'");
 });
 
 test('the project URL serves a working quiz without sign-in', async ({ page, baseURL }) => {
@@ -58,20 +64,28 @@ async function withRollout<T>(check: (fixture: {
   url: string;
   legacy: string;
   output: (folder: string) => string;
-  prepare: (build: '旧版' | '新版', folder: string) => Promise<string>;
+  prepare: (build: Build, folder: string) => Promise<string>;
   serve: (site: string, htmlFrom?: string) => void;
   reads: Map<string, number>;
-  fault: (name: 'missing' | 'corrupt') => void;
+  fault: (name: 'missing' | 'corrupt', module?: 'questions.js' | 'sound.js') => void;
 }) => Promise<T>): Promise<T> {
   const root = await mkdtemp(join(tmpdir(), 'quiz-pages-'));
   const index = await readFile('index.html', 'utf8');
   const main = await readFile('dist/src/main.js', 'utf8');
   const quiz = await readFile('dist/src/quiz.js');
-  for (const [label, input] of [['旧版', 'A'], ['新版', 'B']]) {
+  const sound = await readFile('dist/src/sound.js');
+  for (const [label, input] of [['旧版', 'A'], ['新版', 'B'], ['次版', 'C']] as const) {
     const dir = join(root, label);
     await mkdir(join(dir, 'dist/src'), { recursive: true });
     await writeFile(join(dir, 'index.html'), index);
-    await writeFile(join(dir, 'dist/src/main.js'), main.replace("correct: '正解'", `correct: '正解（${label}）'`));
+    let entry = main.replace("correct: '正解'", `correct: '正解（${label}）'`);
+    if (label === '旧版') {
+      entry = entry.replace(/^import .* from ['"]\.\/sound\.js['"];?\r?\n/m,
+        'const createQuizSound = () => ({ setMusic() {}, playCue() {} });\n');
+    } else {
+      await writeFile(join(dir, 'dist/src/sound.js'), sound);
+    }
+    await writeFile(join(dir, 'dist/src/main.js'), entry);
     await writeFile(join(dir, 'dist/src/quiz.js'), quiz);
     await writeFile(join(dir, 'dist/src/questions.js'), 'export const questions = ' + JSON.stringify(
       Array.from({ length: 10 }, (_, i) => ({
@@ -85,23 +99,24 @@ async function withRollout<T>(check: (fixture: {
   let served = legacy;
   let htmlFrom = legacy;
   let failure: 'missing' | 'corrupt' | undefined;
+  let brokenModule = 'questions.js';
   const reads = new Map<string, number>();
   const server = createServer(async (req, res) => {
     const path = new URL(req.url!, 'http://127.0.0.1').pathname;
     const file = path === '/geppysandbox/' ? 'index.html' : path.slice('/geppysandbox/'.length);
     const isHtml = file === 'index.html';
-    if (!isHtml && !/^(dist\/src|releases\/[a-f0-9]{64})\/(main|questions|quiz)\.js$/.test(file)) {
+    if (!isHtml && !/^(dist\/src|releases\/[a-f0-9]{64})\/(main|questions|quiz|sound)\.js$/.test(file)) {
       res.writeHead(404).end();
       return;
     }
     reads.set(file, (reads.get(file) ?? 0) + 1);
     try {
       const bytes = await readFile(join(isHtml ? htmlFrom : served, file));
-      if (file.endsWith('/questions.js') && failure === 'missing') { res.writeHead(404).end(); return; }
+      if (file.endsWith('/' + brokenModule) && failure === 'missing') { res.writeHead(404).end(); return; }
       res.writeHead(200, {
         'Content-Type': isHtml ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8',
         'Cache-Control': isHtml ? 'no-store' : 'public, max-age=3600, immutable',
-      }).end(file.endsWith('/questions.js') && failure === 'corrupt' ? '// wrong bundle' : bytes);
+      }).end(file.endsWith('/' + brokenModule) && failure === 'corrupt' ? '// wrong bundle' : bytes);
     } catch {
       res.writeHead(404).end();
     }
@@ -115,7 +130,7 @@ async function withRollout<T>(check: (fixture: {
       url, legacy, reads,
       output: folder => join(root, folder),
       serve(site, priorHtml = site) { served = site; htmlFrom = priorHtml; },
-      fault(name) { failure = name; },
+      fault(name, module = 'questions.js') { failure = name; brokenModule = module; },
       async prepare(build, folder) {
         const output = join(root, folder);
         await run(process.execPath, ['scripts/prepare-pages.mjs', output, url, join(root, build)]);
@@ -138,7 +153,7 @@ async function start(page: Page, url: string, label: string) {
 async function answer(page: Page, label: string) {
   await page.getByRole('button', { name: 'わかった', exact: true }).click();
   const choices = page.getByRole('group', { name: '文字候補' });
-  await choices.getByRole('button', { name: label === '旧版' ? 'A' : 'B', exact: true }).click();
+  await choices.getByRole('button', { name: label === '旧版' ? 'A' : label === '新版' ? 'B' : 'C', exact: true }).click();
   await expect(page.getByRole('heading', { name: `正解（${label}）`, exact: true })).toBeVisible();
 }
 
@@ -204,6 +219,34 @@ for (const fault of ['missing', 'corrupt'] as const) {
         fault === 'missing' ? /Cannot retain .*questions\.js/ : /Retained release digest does not match/,
       );
       await expect(readdir(output('broken'))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+  });
+}
+
+test('cold browser can use previous versioned HTML with sound after another rollout', async ({ page }) => {
+  test.skip(Boolean(process.env.PAGES_URL), 'Requires a controlled release switch.');
+  await withRollout(async ({ url, prepare, serve, reads }) => {
+    const previous = await prepare('新版', 'with-sound');
+    serve(previous);
+    const active = await prepare('次版', 'successor');
+    serve(active, previous);
+    reads.clear();
+    await start(page, url, '新版');
+    await answer(page, '新版');
+    expect([...reads.keys()].some(path => /^releases\/[^/]+\/sound\.js$/.test(path))).toBe(true);
+  });
+});
+
+for (const fault of ['missing', 'corrupt'] as const) {
+  test(`a ${fault} retained sound module blocks preparation`, async () => {
+    test.skip(Boolean(process.env.PAGES_URL), 'Requires a controlled release switch.');
+    await withRollout(async ({ prepare, serve, fault: inject, output }) => {
+      serve(await prepare('新版', 'with-sound'));
+      inject(fault, 'sound.js');
+      await expect(prepare('次版', 'broken-sound')).rejects.toThrow(
+        fault === 'missing' ? /Cannot retain .*sound\.js/ : /Retained release digest does not match/,
+      );
+      await expect(readdir(output('broken-sound'))).rejects.toMatchObject({ code: 'ENOENT' });
     });
   });
 }

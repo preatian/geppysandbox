@@ -320,7 +320,7 @@ test.describe('narrow touch viewport', () => {
   test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
 
   async function expectTouchLayout(page: Page) {
-    const layout = await page.locator('main button, .slots span').evaluateAll((elements) => ({
+    const layout = await page.locator('main button:not(.sound-toggle), .slots span').evaluateAll((elements) => ({
       viewport: document.documentElement.clientWidth,
       available: document.querySelector('main')!.getBoundingClientRect().width
         - 2 * parseFloat(getComputedStyle(document.querySelector('main')!).paddingInlineStart),
@@ -498,3 +498,49 @@ test('a completion course question shows the execution month and official bookle
   await expect(page.getByText('出典：令和8年度 2026年7月 基本情報技術者試験 修了試験 問1', { exact: false })).toBeVisible();
   await expect(page.getByRole('link', { name: '元資料' })).toHaveAttribute('href', booklet);
 });
+
+for (const end of ['mute', 'summary'] as const) {
+  test(`pending audio cannot stall the timer or start after ${end}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const audio = { created: 0, tones: 0, complete: () => {} };
+      Object.assign(window, { quizAudioFixture: audio });
+      class Context {
+        state = 'suspended';
+        currentTime = 0;
+        destination = {};
+        constructor() { audio.created++; }
+        createGain() { return { connect() {}, gain: { cancelScheduledValues() {}, setValueAtTime() {} } }; }
+        createOscillator() { audio.tones++; throw new Error('Audio must remain silent'); }
+        resume() { return new Promise<void>(resolve => {
+          audio.complete = () => { this.state = 'running'; resolve(); };
+        }); }
+      }
+      Object.defineProperty(window, 'AudioContext', { value: Context });
+    });
+    await page.clock.install();
+    await page.goto('/');
+    expect(await page.evaluate(() => (window as unknown as { quizAudioFixture: { created: number } }).quizAudioFixture.created)).toBe(0);
+    await page.getByRole('button', { name: '全問で開始' }).click();
+    await reveal(page).click();
+    await expect(choices(page)).toHaveCount(4);
+    await expect(countdown(page)).toHaveText('残り5秒');
+    await page.clock.runFor(5000);
+    await expect(heading(page)).toHaveText('不正解');
+    await expect(page.getByText('時間切れ')).toBeVisible();
+    if (end === 'mute') {
+      const sound = page.getByRole('button', { name: '音', exact: true });
+      await sound.focus();
+      await page.keyboard.press('Space');
+      await expect(sound).toHaveAttribute('aria-pressed', 'false');
+    } else {
+      await next(page);
+      for (let i = 1; i < questions.length; i++) { await skip(page).click(); await next(page); }
+      await expect(heading(page)).toHaveText('集計');
+    }
+    expect(await page.evaluate(() => {
+      const audio = (window as unknown as { quizAudioFixture: { created: number; tones: number; complete: () => void } }).quizAudioFixture;
+      audio.complete();
+      return Promise.resolve().then(() => ({ created: audio.created, tones: audio.tones }));
+    })).toEqual({ created: 1, tones: 0 });
+  });
+}

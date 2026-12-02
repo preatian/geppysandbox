@@ -1,5 +1,6 @@
 import { questions } from './questions.js';
 import * as rules from './quiz.js';
+import { createQuizSound, type QuizSound } from './sound.js';
 import type { Question, QuizState, RoundLength } from './types.js';
 
 const letterTimeMs = 5000;
@@ -7,15 +8,17 @@ const letterTimeMs = 5000;
 type View = { phase: 'intro'; bankSize: number } | QuizState;
 type Action =
   | { type: 'start'; length: RoundLength }
-  | { type: 'next' | 'retry' | 'newRound' }
+  | { type: 'next' | 'retry' | 'newRound' | 'toggleSound' }
   | { type: 'choose'; char: string; token: symbol }
   | { type: 'reveal' | 'skip'; token: symbol };
 
 export type QuizActions = Pick<typeof rules, 'start' | 'reveal' | 'choose' | 'timeout' | 'skip' | 'next' | 'retry' | 'summarize'>;
 
-export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Question[], quiz: QuizActions = rules): void {
+export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Question[], quiz: QuizActions = rules, sound: QuizSound = createQuizSound()): void {
   const intro: View = { phase: 'intro', bankSize: bank.length };
   let view: View = intro;
+  let soundEnabled = true;
+  const inRound = (phase: View['phase']) => phase !== 'intro' && phase !== 'summary';
   let countdown: { token: symbol; deadline: number; timer?: number } | undefined;
 
   function show(nextView: View): void {
@@ -28,6 +31,14 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     if (view.phase === 'question') {
       countdown = { token: view.token, deadline: performance.now() + letterTimeMs };
       updateCountdown(view.token);
+    }
+    if (soundEnabled) {
+      if (!inRound(previous.phase) && inRound(nextView.phase)) sound.setMusic(true);
+      if (inRound(previous.phase) && !inRound(nextView.phase)) sound.setMusic(false);
+      if (previous.phase === 'thinking' && nextView.phase === 'question') sound.playCue('reveal');
+      if (nextView.phase === 'result' && (nextView.outcome === 'correct' || nextView.outcome === 'wrong')) {
+        sound.playCue(nextView.outcome);
+      }
     }
   }
 
@@ -45,6 +56,12 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
   }
 
   function dispatch(action: Action): void {
+    if (action.type === 'toggleSound') {
+      soundEnabled = !soundEnabled;
+      root.querySelector('.sound-toggle')?.setAttribute('aria-pressed', String(soundEnabled));
+      if (!soundEnabled || inRound(view.phase)) sound.setMusic(soundEnabled);
+      return;
+    }
     if ('token' in action) {
       if ((view.phase !== 'thinking' && view.phase !== 'question') || view.token !== action.token) return;
       if (view.phase === 'question' && countdown?.token === action.token && performance.now() >= countdown.deadline) {
@@ -178,6 +195,9 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         break;
       }
     }
+    const soundButton = button('音', { type: 'toggleSound' });
+    soundButton.className = 'sound-toggle';
+    soundButton.setAttribute('aria-pressed', String(soundEnabled));
     root.replaceChildren(body);
     if (firstCandidate) firstCandidate.focus();
     else if (previous?.phase !== view.phase) heading.focus();
