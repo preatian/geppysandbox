@@ -29,6 +29,7 @@ export interface Attempt {
 export type RoundLength = 10 | 30 | 'all';
 
 export interface Session {
+  mode: 'practice' | 'retry';
   queue: readonly Question[];
   index: number;
   attempts: readonly Attempt[];
@@ -47,4 +48,5 @@ export interface Summary {
   correct: number;
   total: number;
   retryable: number;
+  verdict: 'pass' | 'fail' | null;
 }

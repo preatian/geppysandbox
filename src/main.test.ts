@@ -20,7 +20,7 @@ test('screen module starts, forwards current tokens, and preserves the current r
     };
     const other: Question = { ...q, id: 'first-in-bank', prompt: '登録順で先頭の問題' };
     const bank = [other, q, ...Array.from({ length: 28 }, (_, i) => ({ ...q, id: String(i) }))];
-    const core = { queue: [q, other], index: 0, attempts: [] };
+    const core = { mode: 'practice' as const, queue: [q, other], index: 0, attempts: [] };
     const thinkingToken = Symbol();
     const thinking: QuizState = { ...core, phase: 'thinking', question: q, token: thinkingToken };
     const old = Symbol();
@@ -42,7 +42,7 @@ test('screen module starts, forwards current tokens, and preserves the current r
         return state;
       },
       next: (s) => s, skip: (s) => s, retry: (s) => s,
-      summarize: () => ({ correct: 0, total: 1, retryable: 0 }),
+      summarize: () => ({ correct: 0, total: 1, retryable: 0, verdict: null }),
     };
     const root = document.querySelector<HTMLElement>('#fixture')!;
     const status = document.querySelector<HTMLElement>('#fixture-status')!;
@@ -218,4 +218,33 @@ test('accepted transitions control music and cues, and muting preserves the time
     initial: [], unchanged: true, muted: 'false', resumed: 'true',
     events: [true, 'reveal', false, true, 'correct', 'reveal', 'wrong', 'reveal', 'wrong', false, true],
   });
+});
+
+test('screen displays a scored summary with the correct portrait and decoration', async ({ page }) => {
+  const actual = await page.evaluate(async () => {
+    const path = '/dist/src/main.js';
+    const quizPath = '/dist/src/quiz.js';
+    const { mount } = await import(path) as typeof import('./main.js');
+    const rules = await import(quizPath) as typeof import('./quiz.js');
+    const status = document.querySelector<HTMLElement>('#fixture-status')!;
+    return (['pass', 'fail', null] as const).map(verdict => {
+      const root = document.createElement('main');
+      document.body.append(root);
+      mount(root, status, [], { ...rules, summarize: () => ({ correct: 6, total: 10, retryable: 4, verdict }) });
+      root.querySelector('button')!.click();
+      const observed = {
+        score: Array.from(root.querySelectorAll('p')).some(p => p.textContent === '正解 6 / 10 問'),
+        verdict: root.querySelector('.quiz-verdict')?.textContent ?? null,
+        pose: root.querySelector('.quiz-companion')?.getAttribute('data-pose'),
+        fireworks: root.querySelectorAll('.quiz-fireworks').length,
+      };
+      root.remove();
+      return observed;
+    });
+  });
+  expect(actual).toEqual([
+    { score: true, verdict: '合格', pose: 'happy', fireworks: 1 },
+    { score: true, verdict: '不合格', pose: 'sad', fireworks: 0 },
+    { score: true, verdict: null, pose: 'neutral', fireworks: 0 },
+  ]);
 });

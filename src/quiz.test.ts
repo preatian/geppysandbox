@@ -257,11 +257,38 @@ test('retry: includes timeouts and skips in presentation order, with no previous
 
 test('summarize: counts a fresh, in-progress, mixed and empty round without changing records', () => {
   const initial = start(bank, 'all', fixed);
-  assert.deepEqual(summarize(initial), { correct: 0, total: 4, retryable: 0 });
-  assert.deepEqual(summarize(answer(initial)), { correct: 1, total: 4, retryable: 0 });
+  assert.deepEqual(summarize(initial), { correct: 0, total: 4, retryable: 0, verdict: null });
+  assert.deepEqual(summarize(answer(initial)), { correct: 1, total: 4, retryable: 0, verdict: null });
   const mixed = mixedSummary();
   Object.freeze(mixed.attempts);
-  assert.deepEqual(summarize(mixed), { correct: 2, total: 4, retryable: 2 });
+  assert.deepEqual(summarize(mixed), { correct: 2, total: 4, retryable: 2, verdict: 'fail' });
   assert.equal(mixed.attempts.length, 4);
-  assert.deepEqual(summarize(start([], 'all', fails)), { correct: 0, total: 0, retryable: 0 });
+  assert.deepEqual(summarize(start([], 'all', fails)), { correct: 0, total: 0, retryable: 0, verdict: null });
+});
+
+test('summarize: exact 60 percent passes only a completed ordinary round', () => {
+  for (const [correct, count, length, verdict] of [
+    [6, 10, 10, 'pass'], [5, 10, 10, 'fail'], [18, 30, 30, 'pass'],
+    [17, 30, 30, 'fail'], [59, 99, 'all', 'fail'],
+  ] as const) {
+    const source = Array.from({ length: count }, (_, i) => ({ ...bank[0], id: String(i) }));
+    let state = start(source, length, keepOrder);
+    assert.equal(state.mode, 'practice');
+    for (let i = 0; i < count; i++) {
+      const wait = thinking(state);
+      const result = i < correct ? answer(wait) : skip(wait, wait.token);
+      assert.equal(summarize(result).verdict, null);
+      state = next(result);
+    }
+    assert.equal(state.mode, 'practice');
+    assert.equal(summarize(state).verdict, verdict);
+    state = retry(state);
+    assert.equal(state.mode, 'retry');
+    for (let i = correct; i < count; i++) {
+      const result = answer(state);
+      assert.equal(result.mode, 'retry');
+      state = next(result);
+    }
+    assert.deepEqual(summarize(state), { correct: count - correct, total: count - correct, retryable: 0, verdict: null });
+  }
 });
