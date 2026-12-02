@@ -31,15 +31,15 @@ export function makeCandidates(correct: string, random: Random = Math.random): s
   return choices;
 }
 
-function openQuestion(session: Session, random: Random): QuizState {
-  const question = session.queue[session.index];
-  const candidates = makeCandidates(splitAnswer(question.input)[0], random);
-  return { ...session, phase: 'question', question, position: 0, candidates, token: Symbol() };
+function openQuestion(session: Session): QuizState {
+  return { ...session, phase: 'thinking', question: session.queue[session.index], token: Symbol() };
 }
 
-function finishQuestion(state: Extract<QuizState, { phase: 'question' }>, outcome: Outcome): QuizState {
+function finishQuestion(
+  state: Extract<QuizState, { phase: 'thinking' | 'question' }>, outcome: Outcome, timedOut = false,
+): QuizState {
   const { queue, index, attempts, question } = state;
-  return { queue, index, attempts: [...attempts, { questionId: question.id, outcome }], phase: 'result', question, outcome };
+  return { queue, index, attempts: [...attempts, { questionId: question.id, outcome }], phase: 'result', question, outcome, timedOut };
 }
 
 function shuffleQuestions(bank: readonly Question[], random: Random): Question[] {
@@ -56,7 +56,13 @@ export function start(bank: readonly Question[], length: RoundLength, random: Ra
   const shuffled = shuffleQuestions(bank, random);
   const queue = length === 'all' ? shuffled : shuffled.slice(0, length);
   const session: Session = { queue, index: 0, attempts: [] };
-  return queue.length ? openQuestion(session, random) : { ...session, phase: 'summary' };
+  return queue.length ? openQuestion(session) : { ...session, phase: 'summary' };
+}
+
+export function reveal(state: QuizState, token: symbol, random: Random = Math.random): QuizState {
+  if (state.phase !== 'thinking' || state.token !== token) return state;
+  const candidates = makeCandidates(splitAnswer(state.question.input)[0], random);
+  return { ...state, phase: 'question', position: 0, candidates, token: Symbol() };
 }
 
 export function choose(state: QuizState, char: string, token: symbol, random: Random = Math.random): QuizState {
@@ -68,22 +74,27 @@ export function choose(state: QuizState, char: string, token: symbol, random: Ra
   return { ...state, position, candidates: makeCandidates(answer[position], random), token: Symbol() };
 }
 
-export function skip(state: QuizState, token: symbol): QuizState {
-  return state.phase === 'question' && state.token === token ? finishQuestion(state, 'skipped') : state;
+export function timeout(state: QuizState, token: symbol): QuizState {
+  return state.phase === 'question' && state.token === token ? finishQuestion(state, 'wrong', true) : state;
 }
 
-export function next(state: QuizState, random: Random = Math.random): QuizState {
+export function skip(state: QuizState, token: symbol): QuizState {
+  return (state.phase === 'thinking' || state.phase === 'question') && state.token === token
+    ? finishQuestion(state, 'skipped') : state;
+}
+
+export function next(state: QuizState): QuizState {
   if (state.phase !== 'result') return state;
   const { queue, index, attempts } = state;
   const session = { queue, index: index + 1, attempts };
-  return session.index < queue.length ? openQuestion(session, random) : { ...session, phase: 'summary' };
+  return session.index < queue.length ? openQuestion(session) : { ...session, phase: 'summary' };
 }
 
-export function retry(state: QuizState, random: Random = Math.random): QuizState {
+export function retry(state: QuizState): QuizState {
   if (state.phase !== 'summary') return state;
   const retryable = new Set(state.attempts.filter((attempt) => attempt.outcome !== 'correct').map((attempt) => attempt.questionId));
   const queue = state.queue.filter((question) => retryable.has(question.id));
-  return queue.length ? openQuestion({ queue, index: 0, attempts: [] }, random) : state;
+  return queue.length ? openQuestion({ queue, index: 0, attempts: [] }) : state;
 }
 
 export function summarize(state: QuizState): Summary {

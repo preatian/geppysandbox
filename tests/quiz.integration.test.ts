@@ -1,21 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { questions } from '../src/questions.js';
-import { choose, makeCandidates, next, retry, skip, splitAnswer, start, summarize } from '../src/quiz.js';
+import { choose, makeCandidates, next, retry, reveal, skip, splitAnswer, start, summarize, timeout } from '../src/quiz.js';
 import type { QuizState } from '../src/types.js';
 
 const random = () => 0.25;
 
-function finish(state: QuizState, how: 'correct' | 'wrong' | 'skipped'): QuizState {
+function finish(state: QuizState, how: 'correct' | 'timedOut' | 'skipped'): QuizState {
+  assert.equal(state.phase, 'thinking');
+  if (how === 'skipped') return skip(state, state.token);
+  state = reveal(state, state.token, random);
   assert.equal(state.phase, 'question');
-  const { token } = state;
-  if (how === 'skipped') return skip(state, token);
-  if (how === 'wrong') {
-    const correct = splitAnswer(state.question.input)[0];
-    const c = state.candidates.find((x) => x !== correct);
-    assert.ok(c);
-    return choose(state, c, token, random);
-  }
+  if (how === 'timedOut') return timeout(state, state.token);
   while (state.phase === 'question') state = choose(state, splitAnswer(state.question.input)[state.position], state.token, random);
   return state;
 }
@@ -25,14 +21,14 @@ test('a shuffled round, two ordered retries, and a fresh full shuffle', () => {
   let state = start(bank, 'all', random);
   const originalRound = [bank[1], bank[2], bank[0]];
   assert.deepEqual(state.queue, originalRound);
-  for (const how of ['correct', 'wrong', 'skipped'] as const) state = next(finish(state, how), random);
+  for (const how of ['correct', 'timedOut', 'skipped'] as const) state = next(finish(state, how));
   assert.deepEqual(summarize(state), { correct: 1, total: 3, retryable: 2 });
-  state = retry(state, random);
+  state = retry(state);
   assert.deepEqual(state.queue, originalRound.slice(1));
   assert.deepEqual(state.attempts, []);
-  for (const how of ['correct', 'skipped'] as const) state = next(finish(state, how), random);
+  for (const how of ['correct', 'skipped'] as const) state = next(finish(state, how));
   assert.deepEqual(summarize(state), { correct: 1, total: 2, retryable: 1 });
-  state = retry(state, random);
+  state = retry(state);
   assert.deepEqual(state.queue, originalRound.slice(2));
   state = start(bank, 'all', () => 0.99);
   assert.deepEqual(state.queue, bank);
@@ -70,7 +66,7 @@ test('registered bank meets its structure and each question is presented once wi
   const shown: string[] = [];
   let state = start(questions, 'all', random);
   for (let count = 0; count < questions.length; count++) {
-    assert.equal(state.phase, 'question');
+    assert.equal(state.phase, 'thinking');
     const q = byId.get(state.question.id);
     assert.ok(q);
     assert.equal(state.question, q);
@@ -78,7 +74,7 @@ test('registered bank meets its structure and each question is presented once wi
     state = finish(state, 'skipped');
     assert.equal(state.phase, 'result');
     assert.deepEqual(state.question.source, q.source);
-    state = next(state, random);
+    state = next(state);
   }
   assert.equal(state.phase, 'summary');
   assert.equal(shown.length, questions.length);
