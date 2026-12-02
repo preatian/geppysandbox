@@ -24,6 +24,7 @@ async function loadSet(read) {
   if (main.includes('./companion-')) {
     entries.push(...await Promise.all(companions.map(async name => [name, await read(name)])));
   }
+  if (main.includes('./companion-room.webp')) entries.push(['companion-room.webp', await read('companion-room.webp')]);
   return entries;
 }
 const legacy = 'dist/src';

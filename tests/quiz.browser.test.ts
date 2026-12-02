@@ -552,6 +552,7 @@ for (const end of ['mute', 'summary'] as const) {
 }
 
 const portrait = (page: Page) => page.locator('.quiz-companion');
+const scene = (page: Page) => page.locator('.quiz-scene');
 const verdict = (page: Page) => page.locator('.quiz-verdict');
 const fireworks = (page: Page) => page.locator('.quiz-fireworks');
 
@@ -617,18 +618,34 @@ for (const width of [320, 390, 1024]) {
       await expect(img).toHaveAttribute('data-pose', pose);
       await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
       const box = (await img.boundingBox())!;
+      const backdrop = scene(page);
+      await expect(backdrop).toHaveCount(1);
+      await expect(backdrop).toHaveCSS('background-image', /companion-room\.webp/);
+      const frame = (await backdrop.boundingBox())!;
+      expect(frame.width).toBeLessThanOrEqual(420);
+      expect(Math.abs(frame.height - frame.width * 0.75)).toBeLessThan(0.1);
+      expect(Math.abs(box.x + box.width / 2 - frame.x - frame.width * 0.34)).toBeLessThan(0.1);
+      expect(Math.abs(box.y + box.height - frame.y - frame.height * 0.98)).toBeLessThan(0.1);
+      expect(box.y).toBeGreaterThanOrEqual(frame.y);
       expect(box.width).toBeGreaterThan(0);
       expect(box.width).toBeLessThanOrEqual(160);
       expect(box.height).toBeCloseTo(box.width * 1.5, 1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     };
+    const roomResponse = page.waitForResponse(resp => resp.url().endsWith('/companion-room.webp'));
     await page.goto('/');
+    expect((await roomResponse).ok()).toBe(true);
     await see('neutral');
     await page.getByRole('button', { name: '全問で開始', exact: true }).click();
     await see('cheer');
     await reveal(page).click();
     const row = (await page.getByRole('group', { name: '文字候補' }).boundingBox())!;
-    expect((await portrait(page).boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
+    const frame = (await scene(page).boundingBox())!;
+    expect(frame.y).toBeGreaterThanOrEqual(row.y + row.height);
+    for (const locator of [page.locator('.prompt'), skip(page)]) {
+      const box = (await locator.boundingBox())!;
+      expect(frame.y).toBeGreaterThanOrEqual(box.y + box.height);
+    }
     await candidate(page, 'A').click();
     await see('cheer');
     await next(page);
@@ -641,29 +658,49 @@ for (const width of [320, 390, 1024]) {
   });
 }
 
-test('a delayed portrait does not move the controls or delay answering', async ({ page }) => {
+test('delayed scene artwork does not move the controls or delay answering', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await celebrationBank(page, 1);
   await page.clock.install();
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/companion-cheer.webp', async route => {
+  const blocked = new Set<string>();
+  await page.route(/companion-(cheer|room)\.webp$/, async route => {
+    blocked.add(new URL(route.request().url()).pathname.split('/').at(-1)!);
     await pending;
     await route.continue();
   });
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '全問で開始', exact: true }).click();
   await reveal(page).click();
   await expect(page.locator('.countdown')).toHaveText('残り5秒');
   const controls = page.getByRole('group', { name: '文字候補' });
   const before = await controls.boundingBox();
-  const frame = await portrait(page).boundingBox();
+  const frame = await scene(page).boundingBox();
+  const companion = await portrait(page).boundingBox();
+  await expect.poll(() => blocked.size).toBe(2);
   await page.clock.runFor(1_000);
   await expect(page.locator('.countdown')).toHaveText('残り4秒');
   release();
   await expect.poll(() => portrait(page).evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   expect(await controls.boundingBox()).toEqual(before);
-  expect(await portrait(page).boundingBox()).toEqual(frame);
+  expect(await scene(page).boundingBox()).toEqual(frame);
+  expect(await portrait(page).boundingBox()).toEqual(companion);
+  await candidate(page, 'A').click();
+  await expect(heading(page)).toHaveText('正解');
+});
+
+test('an unavailable room leaves a plain scene with the portrait and usable controls', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await celebrationBank(page, 1);
+  await page.route('**/companion-room.webp', route => route.fulfill({ status: 404, body: '' }));
+  const roomResponse = page.waitForResponse(resp => resp.url().endsWith('/companion-room.webp'));
+  await page.goto('/');
+  expect((await roomResponse).status()).toBe(404);
+  await expect(scene(page)).toHaveCSS('background-color', 'rgb(246, 234, 241)');
+  await expect.poll(() => portrait(page).evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+  await page.getByRole('button', { name: '全問で開始', exact: true }).click();
+  await reveal(page).click();
   await candidate(page, 'A').click();
   await expect(heading(page)).toHaveText('正解');
 });

@@ -226,8 +226,14 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     companion.height = 240;
     companion.decoding = 'async';
     companion.src = new URL(`./companion-${pose}.webp`, import.meta.url).href;
-    if (view.phase === 'thinking' || view.phase === 'question') body.append(companion);
-    else heading.after(companion);
+    const scene = document.createElement('div');
+    scene.className = 'quiz-scene';
+    scene.setAttribute('aria-hidden', 'true');
+    const room = new URL('./companion-room.webp', import.meta.url);
+    scene.style.backgroundImage = `url("${room.href}")`;
+    scene.append(companion);
+    if (view.phase === 'thinking' || view.phase === 'question') body.append(scene);
+    else heading.after(scene);
     const soundButton = button('音', { type: 'toggleSound' });
     soundButton.className = 'sound-toggle';
     soundButton.setAttribute('aria-pressed', String(soundEnabled));
