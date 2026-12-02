@@ -5,41 +5,7 @@ import type { Question, QuizState, RoundLength } from './types.js';
 
 const letterTimeMs = 5000;
 
-const portraits = {
-  neutral: {
-    arms: '<path d="M25 70 17 85m53-15 10 15" />',
-    expression: '<path d="M33 39q6-5 12-2m11 0q6-3 12 2" /><ellipse cx="40" cy="47" rx="3" ry="4.5" fill="#3d3144" /><ellipse cx="61" cy="47" rx="3" ry="4.5" fill="#3d3144" /><path d="M46 56q4 4 8 0" />',
-  },
-  cheer: {
-    arms: '<path d="M26 71 18 82m53-10 11-10 2-14" /><circle cx="84" cy="45" r="5" fill="#ffddca" />',
-    expression: '<path d="M33 39q6-5 12-2m11 0q6-3 12 2" /><ellipse cx="40" cy="47" rx="3" ry="4.5" fill="#3d3144" /><ellipse cx="61" cy="47" rx="3" ry="4.5" fill="#3d3144" /><path d="M45 55h10q-5 11-10 0z" fill="#d95770" />',
-  },
-  happy: {
-    arms: '<path d="M24 73 15 60 12 49m60 23 11-12 3-11" /><circle cx="11" cy="45" r="5" fill="#ffddca" /><circle cx="87" cy="45" r="5" fill="#ffddca" />',
-    expression: '<path d="M34 48q6-8 12 0m9 0q6-8 12 0" /><path d="M43 54q7 3 14 0-7 16-14 0z" fill="#d95770" />',
-  },
-  sad: {
-    arms: '<path d="M25 76 22 86m49-10 3 10" />',
-    expression: '<path d="M34 41l10-5m13 0 10 5m-32 7q5 5 10 0m11 0q5 5 10 0m-20 9q4-5 8 0" /><path d="M66 51q-6 8-1 8t1-8z" fill="#81bfee" stroke="none" />',
-  },
-} as const;
-
-function portraitSvg(pose: keyof typeof portraits): string {
-  const { arms, expression } = portraits[pose];
-  return `<svg xmlns="http://www.w3.org/2000/svg" class="quiz-companion" data-pose="${pose}" viewBox="0 0 96 96" width="56" height="56" aria-hidden="true" focusable="false">
-    <circle cx="48" cy="48" r="47" fill="#f6e9f3"/>
-    <g fill="none" stroke="#493349" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M20 48C12 20 33 7 49 9c23-2 36 18 32 37l-1 25q-8 7-21 4l-33-1-11-8z" fill="#533449"/>
-      <path d="M23 91l2-18q7-8 18-8h13q11 1 18 8l1 18" fill="#4c928d"/>
-      <path d="m43 65 6 10 9-10" fill="#fff2e6"/>
-      ${arms}
-      <path d="M28 40q2-13 10-17 8 7 17 8l-3-7q12 7 20 15v14c-1 8-10 15-21 15-12 0-22-7-23-17z" fill="#ffddca"/>
-      <path d="m25 31 10 3m-11 3 8 1" stroke="#e9b259"/>
-      <path d="M31 53h6m26 0h6" stroke="#ef9f9f"/>
-      ${expression}
-    </g>
-  </svg>`;
-}
+type CompanionPose = 'neutral' | 'cheer' | 'happy' | 'sad';
 
 const fireworksSvg = `<svg xmlns="http://www.w3.org/2000/svg" class="quiz-fireworks" viewBox="0 0 240 104" width="240" height="104" aria-hidden="true" focusable="false">
   <path fill="#f4aa23" d="m48 12 5 13 14 1-11 8 3 14-11-8-11 8 3-14-11-8 14-1zm149 31 4 10 11 1-8 7 2 10-9-6-9 6 3-10-8-7 10-1z"/>
@@ -146,7 +112,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     header.className = 'quiz-header';
     header.append(heading);
     body.append(header);
-    let pose: keyof typeof portraits = view.phase === 'intro' ? 'neutral' : 'cheer';
+    let pose: CompanionPose = view.phase === 'intro' ? 'neutral' : 'cheer';
 
     const paragraph = (text: string, target: ParentNode = body) => {
       const p = document.createElement('p');
@@ -251,7 +217,23 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         break;
       }
     }
-    heading.insertAdjacentHTML('afterend', portraitSvg(pose));
+    const companion = document.createElement('img');
+    companion.className = 'quiz-companion';
+    companion.dataset.pose = pose;
+    companion.alt = '';
+    companion.setAttribute('aria-hidden', 'true');
+    companion.width = 160;
+    companion.height = 240;
+    companion.decoding = 'async';
+    companion.src = new URL(`./companion-${pose}.webp`, import.meta.url).href;
+    const scene = document.createElement('div');
+    scene.className = 'quiz-scene';
+    scene.setAttribute('aria-hidden', 'true');
+    const room = new URL('./companion-room.webp', import.meta.url);
+    scene.style.backgroundImage = `url("${room.href}")`;
+    scene.append(companion);
+    if (view.phase === 'thinking' || view.phase === 'question') body.append(scene);
+    else heading.after(scene);
     const soundButton = button('音', { type: 'toggleSound' });
     soundButton.className = 'sound-toggle';
     soundButton.setAttribute('aria-pressed', String(soundEnabled));
