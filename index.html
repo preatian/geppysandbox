@@ -9,6 +9,22 @@
     body { margin: 0; padding: clamp(.75rem, 4vw, 2rem); }
     main { max-width: 38rem; margin: auto; padding: clamp(1rem, 4vw, 2rem); background: white; border-radius: 1rem; }
     h1 { font-size: clamp(1.45rem, 5vw, 2.1rem); margin-block: 0 1rem; }
+    .quiz-header { display: flex; align-items: center; gap: .75rem; position: relative; min-height: 56px; }
+    .quiz-header h1 { flex: 1; margin: 0; }
+    .quiz-companion { flex: none; width: 56px; height: 56px; }
+    .quiz-verdict { font-size: 1.35rem; font-weight: bold; }
+    .quiz-verdict[data-verdict="pass"] { color: #17655d; }
+    .quiz-verdict[data-verdict="fail"] { color: #8a3e5a; }
+    .quiz-fireworks { position: absolute; inset: 0 0 auto auto; width: min(100%, 240px); height: auto; pointer-events: none; animation: quiz-burst .85s ease-out 1 both; }
+    @keyframes quiz-burst {
+      0% { opacity: 0; transform: scale(.45); }
+      22% { opacity: 1; }
+      68% { opacity: .92; }
+      100% { opacity: 0; transform: scale(1.18); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .quiz-fireworks { animation: none; opacity: .8; }
+    }
     p { line-height: 1.7; overflow-wrap: anywhere; }
     button { font: inherit; min-width: 48px; min-height: 48px; padding: .5rem .8rem; border: 1px solid #2d6677; border-radius: .45rem; color: #163040; background: #edf7fb; cursor: pointer; }
     button.sound-toggle { display: block; width: auto; min-height: 48px; margin: 1rem 0 0 auto; }

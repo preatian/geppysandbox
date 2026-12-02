@@ -22,12 +22,12 @@ test('a shuffled round, two ordered retries, and a fresh full shuffle', () => {
   const originalRound = [bank[1], bank[2], bank[0]];
   assert.deepEqual(state.queue, originalRound);
   for (const how of ['correct', 'timedOut', 'skipped'] as const) state = next(finish(state, how));
-  assert.deepEqual(summarize(state), { correct: 1, total: 3, retryable: 2 });
+  assert.deepEqual(summarize(state), { correct: 1, total: 3, retryable: 2, verdict: 'fail' });
   state = retry(state);
   assert.deepEqual(state.queue, originalRound.slice(1));
   assert.deepEqual(state.attempts, []);
   for (const how of ['correct', 'skipped'] as const) state = next(finish(state, how));
-  assert.deepEqual(summarize(state), { correct: 1, total: 2, retryable: 1 });
+  assert.deepEqual(summarize(state), { correct: 1, total: 2, retryable: 1, verdict: null });
   state = retry(state);
   assert.deepEqual(state.queue, originalRound.slice(2));
   state = start(bank, 'all', () => 0.99);

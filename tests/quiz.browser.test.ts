@@ -389,7 +389,13 @@ test.describe('narrow touch viewport', () => {
       if (i === 0) {
         expect(answer.length).toBeGreaterThan(1);
         await reveal(page).tap();
+        await expect(countdown(page)).toHaveText('残り5秒');
         await expectTouchLayout(page);
+        const hitTargets = await choices(page).evaluateAll(buttons => buttons.map(button => {
+          const { x, y, width, height } = button.getBoundingClientRect();
+          return document.elementFromPoint(x + width / 2, y + height / 2) === button;
+        }));
+        expect(hitTargets).toEqual([true, true, true, true]);
         await candidate(page, answer[0]).tap();
         await expect(page.getByRole('status')).toHaveText('全' + answer.length + '文字中1文字入力済み');
         await expectTouchLayout(page);
@@ -544,3 +550,111 @@ for (const end of ['mute', 'summary'] as const) {
     })).toEqual({ created: 1, tones: 0 });
   });
 }
+
+const portrait = (page: Page) => page.locator('.quiz-companion');
+const verdict = (page: Page) => page.locator('.quiz-verdict');
+const fireworks = (page: Page) => page.locator('.quiz-fireworks');
+
+async function celebrationBank(page: Page, size: number): Promise<void> {
+  const bank = Array.from({ length: size }, (_, i) => ({
+    ...questions[0], id: String(i), prompt: '得点確認問題 ' + i, input: 'A', answer: 'A',
+  }));
+  await page.route('**/dist/src/questions.js', route => route.fulfill({
+    contentType: 'text/javascript', body: 'export const questions = ' + JSON.stringify(bank) + ';',
+  }));
+}
+
+async function solveForScore(page: Page, correct: number, total: number, checkPose = false): Promise<void> {
+  for (let i = 0; i < total; i++) {
+    if (checkPose) await expect(portrait(page)).toHaveAttribute('data-pose', 'cheer');
+    if (i < correct) {
+      await reveal(page).click();
+      if (checkPose) await expect(portrait(page)).toHaveAttribute('data-pose', 'cheer');
+      await candidate(page, 'A').click();
+    } else {
+      await skip(page).click();
+    }
+    if (checkPose) {
+      await expect(portrait(page)).toHaveCount(1);
+      await expect(portrait(page)).toHaveAttribute('data-pose', 'cheer');
+    }
+    await next(page);
+  }
+  await expect(heading(page)).toHaveText('集計');
+  await expect(page.getByText('正解 ' + correct + ' / ' + total + ' 問', { exact: true })).toBeVisible();
+}
+
+for (const [correct, label, pose] of [[6, '合格', 'happy'], [5, '不合格', 'sad']] as const) {
+  test(`a ${correct}/10 summary shows ${label} with an expressive portrait`, async ({ page }) => {
+    await celebrationBank(page, 10);
+    await page.goto('/');
+    await expect(portrait(page)).toHaveCount(1);
+    await expect(portrait(page)).toHaveAttribute('data-pose', 'neutral');
+    await expect(portrait(page)).toHaveAttribute('aria-hidden', 'true');
+    await page.getByRole('button', { name: '10問で開始', exact: true }).click();
+    await solveForScore(page, correct, 10, true);
+    await expect(verdict(page)).toHaveText(label);
+    await expect(portrait(page)).toHaveCount(1);
+    await expect(portrait(page)).toHaveAttribute('data-pose', pose);
+    await expect(fireworks(page)).toHaveCount(correct === 6 ? 1 : 0);
+    if (correct === 5) {
+      await page.getByRole('button', { name: '再練習', exact: true }).click();
+      await solveForScore(page, 5, 5, true);
+      await expect(portrait(page)).toHaveAttribute('data-pose', 'neutral');
+      await expect(verdict(page)).toHaveCount(0);
+      await expect(fireworks(page)).toHaveCount(0);
+    }
+  });
+}
+
+test('an empty ordinary round shows neither a verdict nor fireworks', async ({ page }) => {
+  await celebrationBank(page, 0);
+  await start(page);
+  await expect(heading(page)).toHaveText('集計');
+  await expect(page.getByText('正解 0 / 0 問', { exact: true })).toBeVisible();
+  await expect(portrait(page)).toHaveAttribute('data-pose', 'neutral');
+  await expect(verdict(page)).toHaveCount(0);
+  await expect(fireworks(page)).toHaveCount(0);
+});
+
+test('fireworks run once, finish within a second and never disable the controls', async ({ page }) => {
+  await page.addInitScript(() => {
+    const events: string[] = [];
+    for (const type of ['animationstart', 'animationend']) {
+      document.addEventListener(type, event => {
+        const animation = event as AnimationEvent;
+        if (animation.animationName !== 'quiz-burst') return;
+        events.push(animation.type + ':' + animation.elapsedTime);
+        document.documentElement.setAttribute('data-firework-events', events.join(','));
+      });
+    }
+  });
+  await celebrationBank(page, 1);
+  await start(page);
+  await solveForScore(page, 1, 1);
+  await expect(fireworks(page)).toHaveCSS('pointer-events', 'none');
+  await expect(fireworks(page)).toHaveCSS('animation-iteration-count', '1');
+  await expect(page.locator('html')).toHaveAttribute('data-firework-events', 'animationstart:0,animationend:0.85');
+  const audio = page.getByRole('button', { name: '音', exact: true });
+  await audio.click();
+  await expect(page.locator('html')).toHaveAttribute('data-firework-events', 'animationstart:0,animationend:0.85');
+  await page.getByRole('button', { name: '新しく始める', exact: true }).click();
+  await page.getByRole('button', { name: '全問で開始', exact: true }).click();
+  await reveal(page).click();
+  await candidate(page, 'A').click();
+  await next(page);
+  await page.getByRole('button', { name: '新しく始める', exact: true }).click();
+  await expect(heading(page)).toHaveText(sourceA.exam);
+  await expect(fireworks(page)).toHaveCount(0);
+});
+
+test('reduced motion displays a still celebration', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await celebrationBank(page, 1);
+  await start(page);
+  await solveForScore(page, 1, 1);
+  await expect(verdict(page)).toHaveText('合格');
+  await expect(fireworks(page)).toHaveCSS('animation-name', 'none');
+  await expect(fireworks(page)).toBeVisible();
+  await expect(fireworks(page)).toHaveCSS('opacity', '0.8');
+});

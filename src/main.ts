@@ -5,6 +5,49 @@ import type { Question, QuizState, RoundLength } from './types.js';
 
 const letterTimeMs = 5000;
 
+const portraits = {
+  neutral: {
+    arms: '<path d="M25 70 17 85m53-15 10 15" />',
+    expression: '<path d="M33 39q6-5 12-2m11 0q6-3 12 2" /><ellipse cx="40" cy="47" rx="3" ry="4.5" fill="#3d3144" /><ellipse cx="61" cy="47" rx="3" ry="4.5" fill="#3d3144" /><path d="M46 56q4 4 8 0" />',
+  },
+  cheer: {
+    arms: '<path d="M26 71 18 82m53-10 11-10 2-14" /><circle cx="84" cy="45" r="5" fill="#ffddca" />',
+    expression: '<path d="M33 39q6-5 12-2m11 0q6-3 12 2" /><ellipse cx="40" cy="47" rx="3" ry="4.5" fill="#3d3144" /><ellipse cx="61" cy="47" rx="3" ry="4.5" fill="#3d3144" /><path d="M45 55h10q-5 11-10 0z" fill="#d95770" />',
+  },
+  happy: {
+    arms: '<path d="M24 73 15 60 12 49m60 23 11-12 3-11" /><circle cx="11" cy="45" r="5" fill="#ffddca" /><circle cx="87" cy="45" r="5" fill="#ffddca" />',
+    expression: '<path d="M34 48q6-8 12 0m9 0q6-8 12 0" /><path d="M43 54q7 3 14 0-7 16-14 0z" fill="#d95770" />',
+  },
+  sad: {
+    arms: '<path d="M25 76 22 86m49-10 3 10" />',
+    expression: '<path d="M34 41l10-5m13 0 10 5m-32 7q5 5 10 0m11 0q5 5 10 0m-20 9q4-5 8 0" /><path d="M66 51q-6 8-1 8t1-8z" fill="#81bfee" stroke="none" />',
+  },
+} as const;
+
+function portraitSvg(pose: keyof typeof portraits): string {
+  const { arms, expression } = portraits[pose];
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="quiz-companion" data-pose="${pose}" viewBox="0 0 96 96" width="56" height="56" aria-hidden="true" focusable="false">
+    <circle cx="48" cy="48" r="47" fill="#f6e9f3"/>
+    <g fill="none" stroke="#493349" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 48C12 20 33 7 49 9c23-2 36 18 32 37l-1 25q-8 7-21 4l-33-1-11-8z" fill="#533449"/>
+      <path d="M23 91l2-18q7-8 18-8h13q11 1 18 8l1 18" fill="#4c928d"/>
+      <path d="m43 65 6 10 9-10" fill="#fff2e6"/>
+      ${arms}
+      <path d="M28 40q2-13 10-17 8 7 17 8l-3-7q12 7 20 15v14c-1 8-10 15-21 15-12 0-22-7-23-17z" fill="#ffddca"/>
+      <path d="m25 31 10 3m-11 3 8 1" stroke="#e9b259"/>
+      <path d="M31 53h6m26 0h6" stroke="#ef9f9f"/>
+      ${expression}
+    </g>
+  </svg>`;
+}
+
+const fireworksSvg = `<svg xmlns="http://www.w3.org/2000/svg" class="quiz-fireworks" viewBox="0 0 240 104" width="240" height="104" aria-hidden="true" focusable="false">
+  <path fill="#f4aa23" d="m48 12 5 13 14 1-11 8 3 14-11-8-11 8 3-14-11-8 14-1zm149 31 4 10 11 1-8 7 2 10-9-6-9 6 3-10-8-7 10-1z"/>
+  <path fill="#c95591" d="m118 5 4 9 10 3-9 4-5 10-4-10-9-4 9-3zm34 52 6 13 14 3-13 7-7 14-5-14-13-7 13-3z"/>
+  <path fill="none" stroke="#4b9f99" stroke-width="3" stroke-linecap="round" d="m13 52 10-5m48-25 8-8m-1 46 10 6m26-22 5 7m65-32 9-9m26 22 8-6m-13 55 10 8m-103-14-9 7"/>
+  <g fill="#8d62cb"><circle cx="17" cy="29" r="3"/><circle cx="79" cy="42" r="3"/><circle cx="171" cy="49" r="3"/><circle cx="220" cy="48" r="3"/><circle cx="184" cy="83" r="3"/></g>
+</svg>`;
+
 type View = { phase: 'intro'; bankSize: number } | QuizState;
 type Action =
   | { type: 'start'; length: RoundLength }
@@ -99,7 +142,11 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     const heading = document.createElement('h1');
     heading.tabIndex = -1;
     const body = document.createDocumentFragment();
-    body.append(heading);
+    const header = document.createElement('header');
+    header.className = 'quiz-header';
+    header.append(heading);
+    body.append(header);
+    let pose: keyof typeof portraits = view.phase === 'intro' ? 'neutral' : 'cheer';
 
     const paragraph = (text: string, target: ParentNode = body) => {
       const p = document.createElement('p');
@@ -187,6 +234,15 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         heading.textContent = '集計';
         const score = quiz.summarize(view);
         paragraph('正解 ' + score.correct + ' / ' + score.total + ' 問');
+        pose = 'neutral';
+        if (score.verdict !== null) {
+          const passed = score.verdict === 'pass';
+          pose = passed ? 'happy' : 'sad';
+          const verdict = paragraph(passed ? '合格' : '不合格');
+          verdict.className = 'quiz-verdict';
+          verdict.dataset.verdict = score.verdict;
+          if (passed && previous?.phase !== 'summary') header.insertAdjacentHTML('beforeend', fireworksSvg);
+        }
         const controls = document.createElement('div');
         controls.className = 'controls';
         if (score.retryable > 0) button('再練習', { type: 'retry' }, controls);
@@ -195,6 +251,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         break;
       }
     }
+    heading.insertAdjacentHTML('afterend', portraitSvg(pose));
     const soundButton = button('音', { type: 'toggleSound' });
     soundButton.className = 'sound-toggle';
     soundButton.setAttribute('aria-pressed', String(soundEnabled));

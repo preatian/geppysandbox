@@ -38,8 +38,8 @@ function openQuestion(session: Session): QuizState {
 function finishQuestion(
   state: Extract<QuizState, { phase: 'thinking' | 'question' }>, outcome: Outcome, timedOut = false,
 ): QuizState {
-  const { queue, index, attempts, question } = state;
-  return { queue, index, attempts: [...attempts, { questionId: question.id, outcome }], phase: 'result', question, outcome, timedOut };
+  const { mode, queue, index, attempts, question } = state;
+  return { mode, queue, index, attempts: [...attempts, { questionId: question.id, outcome }], phase: 'result', question, outcome, timedOut };
 }
 
 function shuffleQuestions(bank: readonly Question[], random: Random): Question[] {
@@ -55,7 +55,7 @@ export function start(bank: readonly Question[], length: RoundLength, random: Ra
   if (length !== 'all' && length > bank.length) throw new RangeError('Round length exceeds the question bank');
   const shuffled = shuffleQuestions(bank, random);
   const queue = length === 'all' ? shuffled : shuffled.slice(0, length);
-  const session: Session = { queue, index: 0, attempts: [] };
+  const session: Session = { mode: 'practice', queue, index: 0, attempts: [] };
   return queue.length ? openQuestion(session) : { ...session, phase: 'summary' };
 }
 
@@ -85,8 +85,8 @@ export function skip(state: QuizState, token: symbol): QuizState {
 
 export function next(state: QuizState): QuizState {
   if (state.phase !== 'result') return state;
-  const { queue, index, attempts } = state;
-  const session = { queue, index: index + 1, attempts };
+  const { mode, queue, index, attempts } = state;
+  const session = { mode, queue, index: index + 1, attempts };
   return session.index < queue.length ? openQuestion(session) : { ...session, phase: 'summary' };
 }
 
@@ -94,10 +94,14 @@ export function retry(state: QuizState): QuizState {
   if (state.phase !== 'summary') return state;
   const retryable = new Set(state.attempts.filter((attempt) => attempt.outcome !== 'correct').map((attempt) => attempt.questionId));
   const queue = state.queue.filter((question) => retryable.has(question.id));
-  return queue.length ? openQuestion({ queue, index: 0, attempts: [] }) : state;
+  return queue.length ? openQuestion({ mode: 'retry', queue, index: 0, attempts: [] }) : state;
 }
 
 export function summarize(state: QuizState): Summary {
   const correct = state.attempts.filter((attempt) => attempt.outcome === 'correct').length;
-  return { correct, total: state.queue.length, retryable: state.attempts.length - correct };
+  const total = state.queue.length;
+  const verdict = state.phase === 'summary' && state.mode === 'practice' && total > 0
+    ? correct * 5 >= total * 3 ? 'pass' : 'fail'
+    : null;
+  return { correct, total, retryable: state.attempts.length - correct, verdict };
 }
