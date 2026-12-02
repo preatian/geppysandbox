@@ -58,7 +58,8 @@ test('screen module starts, forwards current tokens, and preserves the current r
     const findButton = (label: string) => Array.from(root.querySelectorAll('button')).find((b) => b.textContent === label)!;
     const intro = root.querySelector('h1')?.textContent;
     const readPortrait = () => Array.from(root.querySelectorAll<HTMLImageElement>('img.quiz-companion'), img =>
-      [img.src.split('/').at(-1), img.alt, img.tabIndex],
+      [img.src.split('/').at(-1), img.alt, img.tabIndex,
+        img.parentElement?.style.backgroundImage.endsWith('/companion-room.webp")'), img.parentElement?.tabIndex],
     );
     const poses = [readPortrait()];
     findButton('10問で開始').click();
@@ -89,7 +90,7 @@ test('screen module starts, forwards current tokens, and preserves the current r
   });
   expect(result).toEqual({
     intro: 'テスト用試験',
-    poses: ['neutral', 'cheer', 'cheer', 'cheer'].map(pose => [[`companion-${pose}.webp`, '', -1]]),
+    poses: ['neutral', 'cheer', 'cheer', 'cheer'].map(pose => [[`companion-${pose}.webp`, '', -1, true, -1]]),
     buttonsFor: [['全問で開始'], ['10問で開始', '全問で開始'], ['10問で開始', '全問で開始'], ['10問で開始', '30問で開始', '全問で開始']],
     startedWithBank: true, prompt: 'テスト用問題', firstFocus: true,
     partialFocus: true, partialProgress: '全2文字中1文字入力済み', partialPrompt: 'テスト用問題', partialSlots: 'あ＿', buttonUnchanged: true,
@@ -242,7 +243,8 @@ test('screen displays a scored summary with the correct portrait and decoration'
       const readPortrait = () => {
         const images = root.querySelectorAll<HTMLImageElement>('img.quiz-companion');
         const img = images[0];
-        return [images.length, img?.src.split('/').at(-1), img?.alt, img?.tabIndex];
+        return [images.length, img?.src.split('/').at(-1), img?.alt, img?.tabIndex,
+          img?.parentElement?.style.backgroundImage.endsWith('/companion-room.webp")'), img?.parentElement?.tabIndex];
       };
       const intro = readPortrait();
       root.querySelector('button')!.click();
@@ -258,8 +260,8 @@ test('screen displays a scored summary with the correct portrait and decoration'
     });
   });
   expect(actual).toEqual([
-    { intro: [1, 'companion-neutral.webp', '', -1], image: [1, 'companion-happy.webp', '', -1], score: true, verdict: '合格', pose: 'happy', fireworks: 1 },
-    { intro: [1, 'companion-neutral.webp', '', -1], image: [1, 'companion-sad.webp', '', -1], score: true, verdict: '不合格', pose: 'sad', fireworks: 0 },
-    { intro: [1, 'companion-neutral.webp', '', -1], image: [1, 'companion-neutral.webp', '', -1], score: true, verdict: null, pose: 'neutral', fireworks: 0 },
+    { intro: [1, 'companion-neutral.webp', '', -1, true, -1], image: [1, 'companion-happy.webp', '', -1, true, -1], score: true, verdict: '合格', pose: 'happy', fireworks: 1 },
+    { intro: [1, 'companion-neutral.webp', '', -1, true, -1], image: [1, 'companion-sad.webp', '', -1, true, -1], score: true, verdict: '不合格', pose: 'sad', fireworks: 0 },
+    { intro: [1, 'companion-neutral.webp', '', -1, true, -1], image: [1, 'companion-neutral.webp', '', -1, true, -1], score: true, verdict: null, pose: 'neutral', fireworks: 0 },
   ]);
 });
