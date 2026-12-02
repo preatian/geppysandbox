@@ -607,6 +607,67 @@ for (const [correct, label, pose] of [[6, '合格', 'happy'], [5, '不合格', '
   });
 }
 
+for (const width of [320, 390, 1024]) {
+  test(`full-body portraits fit at ${width}px and load for each pose`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await celebrationBank(page, 1);
+    const see = async (pose: string) => {
+      const img = portrait(page);
+      await expect(img).toHaveCount(1);
+      await expect(img).toHaveAttribute('data-pose', pose);
+      await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+      const box = (await img.boundingBox())!;
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.width).toBeLessThanOrEqual(160);
+      expect(box.height).toBeCloseTo(box.width * 1.5, 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    };
+    await page.goto('/');
+    await see('neutral');
+    await page.getByRole('button', { name: '全問で開始', exact: true }).click();
+    await see('cheer');
+    await reveal(page).click();
+    const row = (await page.getByRole('group', { name: '文字候補' }).boundingBox())!;
+    expect((await portrait(page).boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
+    await candidate(page, 'A').click();
+    await see('cheer');
+    await next(page);
+    await see('happy');
+    await page.getByRole('button', { name: '新しく始める', exact: true }).click();
+    await page.getByRole('button', { name: '全問で開始', exact: true }).click();
+    await skip(page).click();
+    await next(page);
+    await see('sad');
+  });
+}
+
+test('a delayed portrait does not move the controls or delay answering', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await celebrationBank(page, 1);
+  await page.clock.install();
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/companion-cheer.webp', async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '全問で開始', exact: true }).click();
+  await reveal(page).click();
+  await expect(page.locator('.countdown')).toHaveText('残り5秒');
+  const controls = page.getByRole('group', { name: '文字候補' });
+  const before = await controls.boundingBox();
+  const frame = await portrait(page).boundingBox();
+  await page.clock.runFor(1_000);
+  await expect(page.locator('.countdown')).toHaveText('残り4秒');
+  release();
+  await expect.poll(() => portrait(page).evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+  expect(await controls.boundingBox()).toEqual(before);
+  expect(await portrait(page).boundingBox()).toEqual(frame);
+  await candidate(page, 'A').click();
+  await expect(heading(page)).toHaveText('正解');
+});
+
 test('an empty ordinary round shows neither a verdict nor fireworks', async ({ page }) => {
   await celebrationBank(page, 0);
   await start(page);

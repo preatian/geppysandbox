@@ -10,6 +10,8 @@ import { splitAnswer } from '../src/quiz.js';
 
 const oldModules = ['main.js', 'questions.js', 'quiz.js'];
 const newModules = [...oldModules, 'sound.js'];
+const companionFiles = ['neutral', 'cheer', 'happy', 'sad'].map(pose => `companion-${pose}.webp`);
+const runtimeFiles = [...newModules, ...companionFiles];
 type Build = '旧版' | '新版' | '次版';
 const pathFor = (id: string) => id === 'legacy' ? 'dist/src' : `releases/${id}`;
 
@@ -23,13 +25,14 @@ test('Pages artifact contains only the HTML and two coherent runtime sets', asyn
   expect(previous).toBeTruthy();
   expect(previous).not.toBe(active);
   const previousMain = await readFile(join(site, pathFor(previous!), 'main.js'), 'utf8');
-  const expectedPrevious = previousMain.includes("'./sound.js'") ? newModules : oldModules;
+  const expectedPrevious = [...(previousMain.includes("'./sound.js'") ? newModules : oldModules),
+    ...(previousMain.includes('./companion-') ? companionFiles : [])];
   const entries = await readdir(site, { recursive: true, withFileTypes: true });
   expect(entries.filter((entry) => !entry.isDirectory()).map((entry) =>
     entry.isFile() ? join(entry.parentPath, entry.name).slice(site.length + 1) : 'unexpected file type',
-  ).sort()).toEqual(['index.html', ...newModules.map(name => `${pathFor(active!)}/${name}`),
+  ).sort()).toEqual(['index.html', ...runtimeFiles.map(name => `${pathFor(active!)}/${name}`),
     ...expectedPrevious.map(name => `${pathFor(previous!)}/${name}`)].sort());
-  for (const name of newModules) {
+  for (const name of runtimeFiles) {
     expect(await readFile(join(site, pathFor(active!), name))).toEqual(await readFile(join('dist/src', name)));
   }
   const main = await readFile(join(site, pathFor(active!), 'main.js'), 'utf8');
@@ -58,6 +61,26 @@ test('the project URL serves a working quiz without sign-in', async ({ page, bas
   await expect(page.getByRole('link', { name: '元資料' })).toHaveAttribute('href', first.source.url);
 });
 
+test('all portraits load from the project release subpath', async ({ page, baseURL, request }) => {
+  await page.goto(baseURL!);
+  const companion = page.locator('img.quiz-companion');
+  await expect.poll(() => companion.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  const src = await companion.evaluate((img: HTMLImageElement) => img.src);
+  for (const name of companionFiles) {
+    const url = new URL(name, src);
+    expect(url.pathname).toMatch(/^\/geppysandbox\/releases\/[a-f0-9]{64}\/companion-/);
+    const response = await request.get(url.href);
+    expect(response.ok()).toBe(true);
+    expect(response.headers()['content-type']).toMatch(/^image\/webp\b/);
+    expect(await page.evaluate(async (href) => {
+      const img = new Image();
+      img.src = href;
+      await img.decode();
+      return img.naturalWidth * 3 === img.naturalHeight * 2;
+    }, url.href)).toBe(true);
+  }
+});
+
 const run = promisify(execFile);
 
 async function withRollout<T>(check: (fixture: {
@@ -67,7 +90,7 @@ async function withRollout<T>(check: (fixture: {
   prepare: (build: Build, folder: string) => Promise<string>;
   serve: (site: string, htmlFrom?: string) => void;
   reads: Map<string, number>;
-  fault: (name: 'missing' | 'corrupt', module?: 'questions.js' | 'sound.js') => void;
+  fault: (name: 'missing' | 'corrupt', module?: 'questions.js' | 'sound.js' | 'companion-cheer.webp') => void;
 }) => Promise<T>): Promise<T> {
   const root = await mkdtemp(join(tmpdir(), 'quiz-pages-'));
   const index = await readFile('index.html', 'utf8');
@@ -86,6 +109,9 @@ async function withRollout<T>(check: (fixture: {
       await writeFile(join(dir, 'dist/src/sound.js'), sound);
     }
     await writeFile(join(dir, 'dist/src/main.js'), entry);
+    await Promise.all(companionFiles.map(async name =>
+      writeFile(join(dir, 'dist/src', name), await readFile(join('dist/src', name))),
+    ));
     await writeFile(join(dir, 'dist/src/quiz.js'), quiz);
     await writeFile(join(dir, 'dist/src/questions.js'), 'export const questions = ' + JSON.stringify(
       Array.from({ length: 10 }, (_, i) => ({
@@ -105,7 +131,8 @@ async function withRollout<T>(check: (fixture: {
     const path = new URL(req.url!, 'http://127.0.0.1').pathname;
     const file = path === '/geppysandbox/' ? 'index.html' : path.slice('/geppysandbox/'.length);
     const isHtml = file === 'index.html';
-    if (!isHtml && !/^(dist\/src|releases\/[a-f0-9]{64})\/(main|questions|quiz|sound)\.js$/.test(file)) {
+    const isImage = /^(dist\/src|releases\/[a-f0-9]{64})\/companion-(neutral|cheer|happy|sad)\.webp$/.test(file);
+    if (!isHtml && !isImage && !/^(dist\/src|releases\/[a-f0-9]{64})\/(main|questions|quiz|sound)\.js$/.test(file)) {
       res.writeHead(404).end();
       return;
     }
@@ -114,7 +141,7 @@ async function withRollout<T>(check: (fixture: {
       const bytes = await readFile(join(isHtml ? htmlFrom : served, file));
       if (file.endsWith('/' + brokenModule) && failure === 'missing') { res.writeHead(404).end(); return; }
       res.writeHead(200, {
-        'Content-Type': isHtml ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8',
+        'Content-Type': isHtml ? 'text/html; charset=utf-8' : isImage ? 'image/webp' : 'text/javascript; charset=utf-8',
         'Cache-Control': isHtml ? 'no-store' : 'public, max-age=3600, immutable',
       }).end(file.endsWith('/' + brokenModule) && failure === 'corrupt' ? '// wrong bundle' : bytes);
     } catch {
@@ -247,6 +274,20 @@ for (const fault of ['missing', 'corrupt'] as const) {
         fault === 'missing' ? /Cannot retain .*sound\.js/ : /Retained release digest does not match/,
       );
       await expect(readdir(output('broken-sound'))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+  });
+}
+
+for (const fault of ['missing', 'corrupt'] as const) {
+  test(`a ${fault} retained portrait blocks preparation`, async () => {
+    test.skip(Boolean(process.env.PAGES_URL), 'Requires a controlled release switch.');
+    await withRollout(async ({ prepare, serve, fault: inject, output }) => {
+      serve(await prepare('新版', 'with-portrait'));
+      inject(fault, 'companion-cheer.webp');
+      await expect(prepare('次版', 'broken-portrait')).rejects.toThrow(
+        fault === 'missing' ? /Cannot retain .*companion-cheer\.webp/ : /Retained release digest does not match/,
+      );
+      await expect(readdir(output('broken-portrait'))).rejects.toMatchObject({ code: 'ENOENT' });
     });
   });
 }
