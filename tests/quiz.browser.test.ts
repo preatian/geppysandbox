@@ -102,12 +102,14 @@ test('thinking is unlimited and each revealed letter has its own five seconds', 
 
   await clickAtClock(reveal(page));
   await expect(choices(page)).toHaveCount(4);
+  await expect(skip(page)).toHaveCount(0);
   expect(new Set(await choices(page).allTextContents()).size).toBe(4);
   await expect(countdown(page)).toHaveText('残り5秒');
   await page.clock.runFor(4900);
   await expect(countdown(page)).toHaveText('残り1秒');
   const letters = splitAnswer(q.input);
   await clickAtClock(candidate(page, letters[0]));
+  await expect(skip(page)).toHaveCount(0);
   await expect(countdown(page)).toHaveText('残り5秒');
   await page.clock.runFor(4900);
   await clickAtClock(candidate(page, letters[1]));
@@ -214,7 +216,6 @@ test('all three outcomes keep their result and show the registered answer and so
   }
   await expect(heading(page)).toHaveText('集計');
   await page.getByRole('button', { name: '再練習' }).click();
-  await reveal(page).click();
   await skip(page).click();
   await expect(heading(page)).toHaveText('わからない');
   await page.clock.runFor(10_000);
@@ -308,10 +309,14 @@ test('keyboard updates focus and preserves the live progress region', async ({ p
   await expect(choices(page).first()).toBeFocused();
   await expect(status).toHaveAttribute('data-original', 'true');
   await expect(status).toHaveText('全' + splitAnswer(q.input).length + '文字中1文字入力済み');
-  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'わからない' })).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(heading(page)).toHaveText('わからない');
+  await expect(skip(page)).toHaveCount(0);
+  for (const letter of splitAnswer(q.input).slice(1)) {
+    const key = candidate(page, letter);
+    for (let i = 0; i < 4 && !(await key.evaluate(el => el === document.activeElement)); i++) await page.keyboard.press('Tab');
+    await expect(key).toBeFocused();
+    await page.keyboard.press('Enter');
+  }
+  await expect(heading(page)).toHaveText('正解');
   await expect(heading(page)).toBeFocused();
   await expect(status).toBeEmpty();
 });
@@ -399,9 +404,12 @@ test.describe('narrow touch viewport', () => {
         await candidate(page, answer[0]).tap();
         await expect(page.getByRole('status')).toHaveText('全' + answer.length + '文字中1文字入力済み');
         await expectTouchLayout(page);
+        await expect(skip(page)).toHaveCount(0);
+        for (const letter of answer.slice(1)) await candidate(page, letter).tap();
+      } else {
+        await skip(page).tap();
       }
-      await page.getByRole('button', { name: 'わからない', exact: true }).tap();
-      await expect(heading(page)).toHaveText('わからない');
+      await expect(heading(page)).toHaveText(i === 0 ? '正解' : 'わからない');
       await expectTouchLayout(page);
       await page.getByRole('button', { name: '次へ', exact: true }).tap();
     }
@@ -410,6 +418,16 @@ test.describe('narrow touch viewport', () => {
     await expect(page.getByRole('button', { name: '再練習', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '新しく始める', exact: true })).toBeVisible();
     await expectTouchLayout(page);
+  });
+
+  test('skip has its mobile width cap while thinking, not during character choice', async ({ page }) => {
+    await start(page);
+    await page.setViewportSize({ width: 600, height: 640 });
+    expect((await skip(page).boundingBox())!.width).toBe(360);
+    await page.setViewportSize({ width: 601, height: 640 });
+    expect((await skip(page).boundingBox())!.height).toBe(48);
+    await reveal(page).click();
+    await expect(skip(page)).toHaveCount(0);
   });
 
   test('candidate row grows, caps and returns to desktop size without losing an answer', async ({ page }) => {
@@ -423,7 +441,7 @@ test.describe('narrow touch viewport', () => {
     const order = await choices(page).allTextContents();
     const progress = '全' + splitAnswer(q.input).length + '文字中1文字入力済み';
     const initial = await expectCandidateRow(page);
-    const skip = page.getByRole('button', { name: 'わからない', exact: true });
+    await expect(skip(page)).toHaveCount(0);
     for (const width of [390, 600, 601, 320]) {
       await page.setViewportSize({ width, height: 640 });
       await expect(choices(page)).toHaveText(order);
@@ -435,13 +453,11 @@ test.describe('narrow touch viewport', () => {
           return [width, height];
         }));
         expect(desktop).toEqual(Array.from({ length: 4 }, () => [48, 48]));
-        expect((await skip.boundingBox())!.height).toBe(48);
       } else {
         const size = await expectCandidateRow(page);
         if (width === 390) expect(size).toBeGreaterThan(initial);
         if (width === 600) {
           expect(size).toBe(88);
-          expect((await skip.boundingBox())!.width).toBe(360);
         }
         if (width === 320) expect(size).toBe(initial);
       }
@@ -585,6 +601,46 @@ async function solveForScore(page: Page, correct: number, total: number, checkPo
   await expect(page.getByText('正解 ' + correct + ' / ' + total + ' 問', { exact: true })).toBeVisible();
 }
 
+test('penalties decide pass and fireworks; a retry is scored independently without a verdict', async ({ page }) => {
+  await celebrationBank(page, 10);
+  await pauseClock(page);
+  await page.goto('/');
+  const run = async (correct: number, wrong: number, timedOut: number, total: number) => {
+    for (let i = 0; i < total; i++) {
+      if (i < correct + wrong + timedOut) {
+        await clickAtClock(reveal(page));
+        if (i < correct) await clickAtClock(candidate(page, 'A'));
+        else if (i < correct + wrong) {
+          const wrongChar = (await choices(page).allTextContents()).find(ch => ch !== 'A')!;
+          await clickAtClock(candidate(page, wrongChar));
+        } else {
+          await page.clock.runFor(5000);
+          await expect(page.getByText('時間切れ', { exact: true })).toBeVisible();
+        }
+      } else await clickAtClock(skip(page));
+      await clickAtClock(page.getByRole('button', { name: '次へ', exact: true }));
+    }
+    await expect(heading(page)).toHaveText('集計');
+    await expect(page.getByText(`正解 ${correct} / ${total} 問`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`ペナルティ ${wrong + timedOut} 点`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`得点 ${correct - wrong - timedOut} 点`, { exact: true })).toBeVisible();
+  };
+  const begin = () => clickAtClock(page.getByRole('button', { name: '10問で開始', exact: true }));
+  await begin();
+  await run(7, 1, 0, 10);
+  await expect(verdict(page)).toHaveText('合格');
+  await expect(fireworks(page)).toHaveCount(1);
+  await clickAtClock(page.getByRole('button', { name: '新しく始める', exact: true }));
+  await begin();
+  await run(6, 1, 1, 10);
+  await expect(verdict(page)).toHaveText('不合格');
+  await expect(fireworks(page)).toHaveCount(0);
+  await clickAtClock(page.getByRole('button', { name: '再練習', exact: true }));
+  await run(1, 0, 1, 4);
+  await expect(verdict(page)).toHaveCount(0);
+  await expect(fireworks(page)).toHaveCount(0);
+});
+
 for (const [correct, label, pose] of [[6, '合格', 'happy'], [5, '不合格', 'sad']] as const) {
   test(`a ${correct}/10 summary shows ${label} with an expressive portrait`, async ({ page }) => {
     await celebrationBank(page, 10);
@@ -642,7 +698,7 @@ for (const width of [320, 390, 1024]) {
     const row = (await page.getByRole('group', { name: '文字候補' }).boundingBox())!;
     const frame = (await scene(page).boundingBox())!;
     expect(frame.y).toBeGreaterThanOrEqual(row.y + row.height);
-    for (const locator of [page.locator('.prompt'), skip(page)]) {
+    for (const locator of [page.locator('.prompt'), countdown(page)]) {
       const box = (await locator.boundingBox())!;
       expect(frame.y).toBeGreaterThanOrEqual(box.y + box.height);
     }
@@ -710,6 +766,8 @@ test('an empty ordinary round shows neither a verdict nor fireworks', async ({ p
   await start(page);
   await expect(heading(page)).toHaveText('集計');
   await expect(page.getByText('正解 0 / 0 問', { exact: true })).toBeVisible();
+  await expect(page.getByText('ペナルティ 0 点', { exact: true })).toBeVisible();
+  await expect(page.getByText('得点 0 点', { exact: true })).toBeVisible();
   await expect(portrait(page)).toHaveAttribute('data-pose', 'neutral');
   await expect(verdict(page)).toHaveCount(0);
   await expect(fireworks(page)).toHaveCount(0);
