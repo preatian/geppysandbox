@@ -52,6 +52,7 @@
 
 出題・結果・集計の全状態で共有する進行情報。
 
+- `mode`（`'practice' | 'retry'`）：開始画面から始めた練習か、不正解・未回答だけの再練習か。
 - `queue`（`readonly Question[]`）：現在の回の出題順で並べた問題。再練習では対象問だけ。
 - `index`（`number`）：現在の回の問題位置。0始まり。集計中は `queue.length`。
 - `attempts`（`readonly Attempt[]`）：現在の回で確定した記録。出題順で保持する。
@@ -85,3 +86,4 @@
 - `correct`（`number`）：確定済みの正解数。
 - `total`（`number`）：現在の回の総出題数。まだ出していない問題を含む。
 - `retryable`（`number`）：確定済みの不正解・未回答数。
+- `verdict`（`'pass' | 'fail' | null`）：合格・不合格。通常の練習で1問以上を終えた集計以外は `null`。
