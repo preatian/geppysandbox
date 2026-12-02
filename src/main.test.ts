@@ -50,7 +50,7 @@ test('screen module starts, forwards current tokens, and preserves the current r
       const host = document.createElement('main');
       document.body.append(host);
       mount(host, status, count === 30 ? bank : bank.slice(0, count), quiz);
-      const labels = Array.from(host.querySelectorAll('button'), (button) => button.textContent);
+      const labels = Array.from(host.querySelectorAll('.controls button'), (button) => button.textContent);
       host.remove();
       return labels;
     });
@@ -117,12 +117,13 @@ for (const [operation, elapsed] of [
         if (id !== undefined) timers.delete(id);
       } });
       const operations: string[] = [];
+      const cues: string[] = [];
       mount(root, status, [q], {
         ...rules,
         choose(state, char, token) { operations.push('choose'); return rules.choose(state, char, token); },
         skip(state, token) { operations.push('skip'); return rules.skip(state, token); },
         timeout(state, token) { operations.push('timeout'); return rules.timeout(state, token); },
-      });
+      }, { setMusic() {}, playCue(cue) { cues.push(cue); } });
       const button = (label: string) => Array.from(root.querySelectorAll('button')).find((el) => el.textContent === label)!;
       button('全問で開始').click();
       button('わかった').click();
@@ -142,7 +143,7 @@ for (const [operation, elapsed] of [
       stale();
       action.click();
       return {
-        operations, tick, heading: root.querySelector('h1')?.textContent,
+        operations, cues, tick, heading: root.querySelector('h1')?.textContent,
         isTimedOut: Array.from(root.querySelectorAll('p')).some((el) => el.textContent === '時間切れ'),
         remaining: root.querySelector('.countdown')?.textContent,
         progress: status.textContent,
@@ -151,6 +152,7 @@ for (const [operation, elapsed] of [
     const accepted = elapsed < 5000;
     expect(actual).toEqual({
       operations: [accepted ? 'choose' : 'timeout'],
+      cues: accepted ? ['reveal'] : ['reveal', 'wrong'],
       tick: { text: '残り4秒', sameCandidate: true, sameFocus: true },
       heading: accepted ? '問題 1 / 1' : '不正解',
       isTimedOut: !accepted,
@@ -159,3 +161,61 @@ for (const [operation, elapsed] of [
     });
   });
 }
+
+test('accepted transitions control music and cues, and muting preserves the timer and candidates', async ({ page }) => {
+  const actual = await page.evaluate(async () => {
+    const mainPath = '/dist/src/main.js';
+    const quizPath = '/dist/src/quiz.js';
+    const { mount } = await import(mainPath) as typeof import('./main.js');
+    const rules = await import(quizPath) as typeof import('./quiz.js');
+    const q: Question = {
+      id: 'sounds', input: 'あい', answer: 'あい', reading: 'あい', prompt: '問題', hint: null, explanation: '解説',
+      source: { year: '年度', exam: '試験', section: '科目', number: 1, url: 'https://example.com/', adapted: false },
+    };
+    const root = document.querySelector<HTMLElement>('#fixture')!;
+    const status = document.querySelector<HTMLElement>('#fixture-status')!;
+    let now = 0;
+    let tick: () => void = () => {};
+    Object.defineProperty(performance, 'now', { value: () => now });
+    Object.defineProperty(window, 'setTimeout', { value: (fn: () => void) => { tick = fn; return 1; } });
+    Object.defineProperty(window, 'clearTimeout', { value: () => {} });
+    const events: (string | boolean)[] = [];
+    mount(root, status, [q, { ...q, id: 'second' }, { ...q, id: 'third' }, { ...q, id: 'fourth' }], rules,
+      { setMusic(playing) { events.push(playing); }, playCue(cue) { events.push(cue); } });
+    const btn = (label: string) => Array.from(root.querySelectorAll('button')).find(el => el.textContent === label)!;
+    const select = (label: string) => btn(label).click();
+    const initial = [...events];
+    select('全問で開始');
+    select('わかった');
+    const first = btn('あ');
+    const focus = document.activeElement;
+    now = 1000; tick();
+    select('音');
+    const muted = btn('音').getAttribute('aria-pressed');
+    select('音');
+    const resumed = btn('音').getAttribute('aria-pressed');
+    const unchanged = first === btn('あ') && document.activeElement === focus && root.querySelector('.countdown')?.textContent === '残り4秒';
+    first.click();
+    const second = btn('い');
+    first.click();
+    second.click();
+    select('次へ');
+    select('わかった');
+    (Array.from(root.querySelectorAll<HTMLButtonElement>('[aria-label="文字候補"] button')).find(b => b.textContent !== 'あ')!).click();
+    select('次へ');
+    select('わからない');
+    select('次へ');
+    select('わかった');
+    now = 6000;
+    const stale = tick;
+    tick();
+    stale();
+    select('次へ');
+    select('再練習');
+    return { events, initial, unchanged, muted, resumed };
+  });
+  expect(actual).toEqual({
+    initial: [], unchanged: true, muted: 'false', resumed: 'true',
+    events: [true, 'reveal', false, true, 'correct', 'reveal', 'wrong', 'reveal', 'wrong', false, true],
+  });
+});
