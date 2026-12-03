@@ -105,5 +105,6 @@ export function summarize(state: QuizState): Summary {
   const verdict = state.phase === 'summary' && state.mode === 'practice' && total > 0
     ? score * 5 >= total * 3 ? 'pass' : 'fail'
     : null;
-  return { correct, total, retryable: state.attempts.length - correct, penalty, score, verdict };
+  const pointsToSpecial = verdict === 'pass' ? Math.max(0, Math.ceil(total * 9 / 10) - score) : null;
+  return { correct, total, retryable: state.attempts.length - correct, penalty, score, verdict, pointsToSpecial };
 }

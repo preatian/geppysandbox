@@ -5,7 +5,7 @@ import type { Question, QuizState, RoundLength } from './types.js';
 
 const letterTimeMs = 5000;
 
-type CompanionPose = 'neutral' | 'cheer' | 'happy' | 'sad' | 'correct' | 'wrong';
+type CompanionPose = 'neutral' | 'cheer' | 'happy' | 'sad' | 'correct' | 'wrong' | 'special';
 
 const fireworksSvg = `<svg xmlns="http://www.w3.org/2000/svg" class="quiz-fireworks" viewBox="0 0 240 104" width="240" height="104" aria-hidden="true" focusable="false">
   <path fill="#f4aa23" d="m48 12 5 13 14 1-11 8 3 14-11-8-11 8 3-14-11-8 14-1zm149 31 4 10 11 1-8 7 2 10-9-6-9 6 3-10-8-7 10-1z"/>
@@ -136,6 +136,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
       case 'intro': {
         heading.textContent = bank[0]?.source.exam ?? '基本情報技術者試験';
         paragraph('過去問の答えを一文字ずつ選びます。「わかった」を押すと文字候補が出ます。一文字につき5秒で、誤答や時間切れは不正解になります。');
+        paragraph('60%以上で合格・90%以上で特別演出');
         const controls = document.createElement('div');
         controls.className = 'controls';
         for (const length of [10, 30] as const) {
@@ -206,10 +207,12 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         pose = 'neutral';
         if (score.verdict !== null) {
           const passed = score.verdict === 'pass';
-          pose = passed ? 'happy' : 'sad';
+          pose = passed ? (score.pointsToSpecial === 0 ? 'special' : 'happy') : 'sad';
           const verdict = paragraph(passed ? '合格' : '不合格');
           verdict.className = 'quiz-verdict';
           verdict.dataset.verdict = score.verdict;
+          if (score.pointsToSpecial === 0) paragraph('特別演出達成');
+          else if (score.pointsToSpecial !== null) paragraph(`特別演出まであと${score.pointsToSpecial}点`);
           if (passed && previous?.phase !== 'summary') header.insertAdjacentHTML('beforeend', fireworksSvg);
         }
         const controls = document.createElement('div');
@@ -228,7 +231,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     companion.width = 160;
     companion.height = 240;
     companion.decoding = 'async';
-    const imagePath = pose === 'correct' ? './companion-correct.webp' : pose === 'wrong' ? './companion-wrong.webp' : `./companion-${pose}.webp`;
+    const imagePath = pose === 'correct' ? './companion-correct.webp' : pose === 'wrong' ? './companion-wrong.webp' : pose === 'special' ? './companion-special.webp' : `./companion-${pose}.webp`;
     companion.src = new URL(imagePath, import.meta.url).href;
     const scene = document.createElement('div');
     scene.className = 'quiz-scene';

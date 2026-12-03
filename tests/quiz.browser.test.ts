@@ -755,7 +755,7 @@ for (const width of [320, 390, 1024]) {
     await candidate(page, 'A').click();
     await see('correct');
     await next(page);
-    await see('happy');
+    await see('special');
     await page.getByRole('button', { name: '新しく始める', exact: true }).click();
     await page.getByRole('button', { name: '全問で開始', exact: true }).click();
     await skip(page).click();
@@ -900,5 +900,42 @@ for (const width of [320, 390]) {
     await clickAtClock(page.getByRole('button', { name: '再練習', exact: true }));
     await run(['correct', 'wrong', 'timeout', 'skipped']);
     await expect(verdict(page)).toHaveCount(0);
+  });
+}
+
+for (const [correct, wrong, note, pose] of [
+  [6, 0, '特別演出まであと3点', 'happy'],
+  [8, 0, '特別演出まであと1点', 'happy'],
+  [9, 1, '特別演出まであと1点', 'happy'],
+  [9, 0, '特別演出達成', 'special'],
+  [10, 0, '特別演出達成', 'special'],
+] as const) {
+  test('reward uses the net points for ' + correct + ' correct and ' + wrong + ' wrong', async ({ page }) => {
+    await page.setViewportSize({ width: correct === 9 ? 320 : 390, height: 780 });
+    if (correct === 10) await page.emulateMedia({ reducedMotion: 'reduce' });
+    await celebrationBank(page, 10);
+    await page.goto('/');
+    await expect(page.getByText('60%以上で合格・90%以上で特別演出', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '10問で開始', exact: true }).click();
+    for (let i = 0; i < 10; i++) {
+      if (i >= correct + wrong) await skip(page).click();
+      else {
+        await reveal(page).click();
+        const char = i < correct ? 'A' : (await choices(page).allTextContents()).find(c => c !== 'A')!;
+        await candidate(page, char).click();
+      }
+      await next(page);
+    }
+    await expect(verdict(page)).toHaveText('合格');
+    await expect(page.getByText(note, { exact: true })).toBeVisible();
+    await expect(portrait(page)).toHaveAttribute('data-pose', pose);
+    await expect.poll(() => portrait(page).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: '新しく始める', exact: true })).toBeEnabled();
+    if (correct === 9 && !wrong) {
+      await page.getByRole('button', { name: '再練習', exact: true }).click();
+      await solveForScore(page, 1, 1);
+      await expect(portrait(page)).toHaveAttribute('data-pose', 'neutral');
+      await expect(page.getByText('特別演出達成', { exact: true })).toHaveCount(0);
+    }
   });
 }
