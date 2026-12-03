@@ -12,8 +12,9 @@ const oldModules = ['main.js', 'questions.js', 'quiz.js'];
 const newModules = [...oldModules, 'sound.js'];
 const companionFiles = ['neutral', 'cheer', 'happy', 'sad'].map(pose => `companion-${pose}.webp`);
 const room = 'companion-room.webp';
+const reactionFiles = ['companion-correct.webp', 'companion-wrong.webp'];
 const audio = 'practice-bgm.mp3';
-const runtimeFiles = [...newModules, ...companionFiles, room, audio];
+const runtimeFiles = [...newModules, ...companionFiles, room, ...reactionFiles, audio];
 type Build = '旧版' | '新版' | '次版';
 const pathFor = (id: string) => id === 'legacy' ? 'dist/src' : `releases/${id}`;
 
@@ -32,6 +33,7 @@ test('Pages artifact contains only the HTML and two coherent runtime sets', asyn
   const expectedPrevious = [...(previousHasSound ? newModules : oldModules),
     ...(previousMain.includes('./companion-') ? companionFiles : []),
     ...(previousMain.includes('./companion-room.webp') ? [room] : []),
+    ...reactionFiles.filter(name => previousMain.includes('./' + name)),
     ...(previousSound.includes('./' + audio) ? [audio] : [])];
   const entries = await readdir(site, { recursive: true, withFileTypes: true });
   expect(entries.filter((entry) => !entry.isDirectory()).map((entry) =>
@@ -73,7 +75,7 @@ test('all portraits and the room load from the project release subpath', async (
   await expect.poll(() => companion.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   const src = await companion.evaluate((img: HTMLImageElement) => img.src);
   await expect(page.locator('.quiz-scene')).toHaveCSS('background-image', /companion-room\.webp/);
-  for (const name of [...companionFiles, room]) {
+  for (const name of [...companionFiles, room, ...reactionFiles]) {
     const url = new URL(name, src);
     expect(url.pathname).toMatch(/^\/geppysandbox\/releases\/[a-f0-9]{64}\/companion-/);
     const response = await request.get(url.href);
@@ -112,13 +114,14 @@ async function withRollout<T>(check: (fixture: {
     if (label === '旧版') {
       entry = entry.replace(/^import .* from ['"]\.\/sound\.js['"];?\r?\n/m,
         'const createQuizSound = () => ({ setMusic() {}, playCue() {} });\n')
-        .replace(/^.*(?:const room = new URL|scene\.style\.backgroundImage =).*\n/gm, '');
+        .replace(/^.*(?:const room = new URL|scene\.style\.backgroundImage =).*\n/gm, '')
+        .replace(/\.\/companion-(correct|wrong)\.webp/g, './companion-cheer.webp');
     } else {
       await writeFile(join(dir, 'dist/src/sound.js'), sound);
       await writeFile(join(dir, 'dist/src', audio), await readFile(join('dist/src', audio)));
     }
     await writeFile(join(dir, 'dist/src/main.js'), entry);
-    await Promise.all((label === '旧版' ? companionFiles : [...companionFiles, room]).map(async name =>
+    await Promise.all((label === '旧版' ? companionFiles : [...companionFiles, room, ...reactionFiles]).map(async name =>
       writeFile(join(dir, 'dist/src', name), await readFile(join('dist/src', name))),
     ));
     await writeFile(join(dir, 'dist/src/quiz.js'), quiz);
@@ -140,7 +143,7 @@ async function withRollout<T>(check: (fixture: {
     const path = new URL(req.url!, 'http://127.0.0.1').pathname;
     const file = path === '/geppysandbox/' ? 'index.html' : path.slice('/geppysandbox/'.length);
     const isHtml = file === 'index.html';
-    const isImage = /^(dist\/src|releases\/[a-f0-9]{64})\/companion-(neutral|cheer|happy|sad|room)\.webp$/.test(file);
+    const isImage = /^(dist\/src|releases\/[a-f0-9]{64})\/companion-(neutral|cheer|happy|sad|room|correct|wrong)\.webp$/.test(file);
     const isAudio = /^(dist\/src|releases\/[a-f0-9]{64})\/practice-bgm\.mp3$/.test(file);
     if (!isHtml && !isImage && !isAudio && !/^(dist\/src|releases\/[a-f0-9]{64})\/(main|questions|quiz|sound)\.js$/.test(file)) {
       res.writeHead(404).end();
@@ -393,3 +396,50 @@ for (const condition of ['missing', 'html', 'corrupt'] as const) {
     }, condition === 'html' ? 'text/html' : 'audio/mpeg');
   });
 }
+
+test('new question portraits roll forward without changing the old release', async ({ page }) => {
+  test.skip(Boolean(process.env.PAGES_URL), 'Requires a controlled release switch.');
+  await withRollout(async ({ url, prepare, serve }) => {
+    const old = await prepare('旧版', 'before-reaction');
+    const oldId = releaseOf(await readFile(join(old, 'index.html'), 'utf8'));
+    serve(old);
+    const current = await prepare('新版', 'with-reaction');
+    const activeHtml = await readFile(join(current, 'index.html'), 'utf8');
+    const currentId = releaseOf(activeHtml);
+    expect(activeHtml).toContain('content="' + oldId + '"');
+    expect(await readFile(join(current, pathFor(oldId), 'main.js')))
+      .toEqual(await readFile(join(old, pathFor(oldId), 'main.js')));
+    for (const file of reactionFiles) {
+      await expect(readFile(join(current, pathFor(oldId), file))).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(await readFile(join(current, pathFor(currentId), file))).toEqual(await readFile(join('dist/src', file)));
+    }
+    serve(current, old);
+    await start(page, url, '旧版');
+    await answer(page, '旧版');
+    const assertReaction = async (isCorrect: boolean) => {
+      await start(page, url, '新版');
+      await page.getByRole('button', { name: 'わかった', exact: true }).click();
+      const options = page.getByRole('group', { name: '文字候補' }).getByRole('button');
+      if (isCorrect) await page.getByRole('button', { name: 'B', exact: true }).click();
+      else {
+        const wrong = (await options.allTextContents()).find(c => c !== 'B')!;
+        await page.getByRole('button', { name: wrong, exact: true }).click();
+      }
+      const img = page.locator('img.quiz-companion');
+      await expect(img).toHaveAttribute('data-pose', isCorrect ? 'correct' : 'wrong');
+      await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+      expect((await img.getAttribute('src'))).toContain('/' + pathFor(currentId) + '/' + reactionFiles[isCorrect ? 0 : 1]);
+    };
+    serve(current);
+    await assertReaction(true);
+    await assertReaction(false);
+    const successor = await prepare('次版', 'retain-reaction');
+    for (const file of reactionFiles) {
+      expect(await readFile(join(successor, pathFor(currentId), file)))
+        .toEqual(await readFile(join(current, pathFor(currentId), file)));
+    }
+    serve(successor, current);
+    await assertReaction(true);
+    await assertReaction(false);
+  });
+});

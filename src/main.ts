@@ -5,7 +5,7 @@ import type { Question, QuizState, RoundLength } from './types.js';
 
 const letterTimeMs = 5000;
 
-type CompanionPose = 'neutral' | 'cheer' | 'happy' | 'sad';
+type CompanionPose = 'neutral' | 'cheer' | 'happy' | 'sad' | 'correct' | 'wrong';
 
 const fireworksSvg = `<svg xmlns="http://www.w3.org/2000/svg" class="quiz-fireworks" viewBox="0 0 240 104" width="240" height="104" aria-hidden="true" focusable="false">
   <path fill="#f4aa23" d="m48 12 5 13 14 1-11 8 3 14-11-8-11 8 3-14-11-8 14-1zm149 31 4 10 11 1-8 7 2 10-9-6-9 6 3-10-8-7 10-1z"/>
@@ -182,6 +182,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         break;
       }
       case 'result': {
+        if (view.outcome !== 'skipped') pose = view.outcome;
         heading.textContent = { correct: '正解', wrong: '不正解', skipped: 'わからない' }[view.outcome];
         if (view.timedOut) paragraph('時間切れ');
         const { answer, reading, explanation, source } = view.question;
@@ -227,7 +228,8 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     companion.width = 160;
     companion.height = 240;
     companion.decoding = 'async';
-    companion.src = new URL(`./companion-${pose}.webp`, import.meta.url).href;
+    const imagePath = pose === 'correct' ? './companion-correct.webp' : pose === 'wrong' ? './companion-wrong.webp' : `./companion-${pose}.webp`;
+    companion.src = new URL(imagePath, import.meta.url).href;
     const scene = document.createElement('div');
     scene.className = 'quiz-scene';
     scene.setAttribute('aria-hidden', 'true');
