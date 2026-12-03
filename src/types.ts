@@ -51,4 +51,5 @@ export interface Summary {
   penalty: number;
   score: number;
   verdict: 'pass' | 'fail' | null;
+  pointsToSpecial: number | null;
 }

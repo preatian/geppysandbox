@@ -42,7 +42,7 @@ test('screen module starts, forwards current tokens, and preserves the current r
         return state;
       },
       next: (s) => s, skip: (s) => s, retry: (s) => s,
-      summarize: () => ({ correct: 0, total: 1, retryable: 0, penalty: 0, score: 0, verdict: null }),
+      summarize: () => ({ correct: 0, total: 1, retryable: 0, penalty: 0, score: 0, verdict: null, pointsToSpecial: null }),
     };
     const root = document.querySelector<HTMLElement>('#fixture')!;
     const status = document.querySelector<HTMLElement>('#fixture-status')!;
@@ -239,10 +239,10 @@ test('screen displays a scored summary with the correct portrait and decoration'
     const { mount } = await import(path) as typeof import('./main.js');
     const rules = await import(quizPath) as typeof import('./quiz.js');
     const status = document.querySelector<HTMLElement>('#fixture-status')!;
-    return (['pass', 'fail', null] as const).map(verdict => {
+    return ([['pass', 1], ['pass', 0], ['fail', null], [null, null]] as const).map(([verdict, pointsToSpecial]) => {
       const root = document.createElement('main');
       document.body.append(root);
-      mount(root, status, [], { ...rules, summarize: () => ({ correct: 6, total: 10, retryable: 4, penalty: verdict === 'fail' ? 8 : 0, score: verdict === 'fail' ? -2 : 6, verdict }) });
+      mount(root, status, [], { ...rules, summarize: () => ({ correct: 6, total: 10, retryable: 4, penalty: verdict === 'fail' ? 8 : 0, score: verdict === 'fail' ? -2 : pointsToSpecial === 0 ? 9 : 6, verdict, pointsToSpecial }) });
       const readPortrait = () => {
         const images = root.querySelectorAll<HTMLImageElement>('img.quiz-companion');
         const img = images[0];
@@ -255,6 +255,7 @@ test('screen displays a scored summary with the correct portrait and decoration'
         intro, image: readPortrait(),
         score: Array.from(root.querySelectorAll('p')).map(p => p.textContent).slice(0, 3),
         verdict: root.querySelector('.quiz-verdict')?.textContent ?? null,
+        reward: Array.from(root.querySelectorAll('p'), p => p.textContent).find(t => t?.startsWith('特別演出')) ?? null,
         pose: root.querySelector('.quiz-companion')?.getAttribute('data-pose'),
         fireworks: root.querySelectorAll('.quiz-fireworks').length,
       };
@@ -263,9 +264,10 @@ test('screen displays a scored summary with the correct portrait and decoration'
     });
   });
   expect(actual).toEqual([
-    { intro: [1, 'companion-neutral.webp', '', -1, true, -1], image: [1, 'companion-happy.webp', '', -1, true, -1], score: ['正解 6 / 10 問', 'ペナルティ 0 点', '得点 6 点'], verdict: '合格', pose: 'happy', fireworks: 1 },
-    { intro: [1, 'companion-neutral.webp', '', -1, true, -1], image: [1, 'companion-sad.webp', '', -1, true, -1], score: ['正解 6 / 10 問', 'ペナルティ 8 点', '得点 -2 点'], verdict: '不合格', pose: 'sad', fireworks: 0 },
-    { intro: [1, 'companion-neutral.webp', '', -1, true, -1], image: [1, 'companion-neutral.webp', '', -1, true, -1], score: ['正解 6 / 10 問', 'ペナルティ 0 点', '得点 6 点'], verdict: null, pose: 'neutral', fireworks: 0 },
+    { intro: [1, 'companion-neutral.webp', '', -1, true, -1], image: [1, 'companion-happy.webp', '', -1, true, -1], score: ['正解 6 / 10 問', 'ペナルティ 0 点', '得点 6 点'], verdict: '合格', reward: '特別演出まであと1点', pose: 'happy', fireworks: 1 },
+    { intro: [1, 'companion-neutral.webp', '', -1, true, -1], image: [1, 'companion-special.webp', '', -1, true, -1], score: ['正解 6 / 10 問', 'ペナルティ 0 点', '得点 9 点'], verdict: '合格', reward: '特別演出達成', pose: 'special', fireworks: 1 },
+    { intro: [1, 'companion-neutral.webp', '', -1, true, -1], image: [1, 'companion-sad.webp', '', -1, true, -1], score: ['正解 6 / 10 問', 'ペナルティ 8 点', '得点 -2 点'], verdict: '不合格', reward: null, pose: 'sad', fireworks: 0 },
+    { intro: [1, 'companion-neutral.webp', '', -1, true, -1], image: [1, 'companion-neutral.webp', '', -1, true, -1], score: ['正解 6 / 10 問', 'ペナルティ 0 点', '得点 6 点'], verdict: null, reward: null, pose: 'neutral', fireworks: 0 },
   ]);
 });
 
@@ -288,7 +290,7 @@ test('each question result chooses only its own portrait, then returns to cheeri
       const stay = (state: QuizState) => state;
       const quiz: QuizActions = {
         start: () => end, next: () => thinking, reveal: stay, timeout: stay, choose: stay, skip: stay, retry: stay,
-        summarize: () => ({ correct: 0, total: 2, retryable: 0, penalty: 0, score: 0, verdict: null }),
+        summarize: () => ({ correct: 0, total: 2, retryable: 0, penalty: 0, score: 0, verdict: null, pointsToSpecial: null }),
       };
       mount(root, status, [q], quiz);
       const click = (text: string) => Array.from(root.querySelectorAll('button')).find(b => b.textContent === text)!.click();

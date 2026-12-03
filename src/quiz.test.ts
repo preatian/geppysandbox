@@ -257,13 +257,13 @@ test('retry: includes timeouts and skips in presentation order, with no previous
 
 test('summarize: counts a fresh, in-progress, mixed and empty round without changing records', () => {
   const initial = start(bank, 'all', fixed);
-  assert.deepEqual(summarize(initial), { correct: 0, total: 4, retryable: 0, penalty: 0, score: 0, verdict: null });
-  assert.deepEqual(summarize(answer(initial)), { correct: 1, total: 4, retryable: 0, penalty: 0, score: 1, verdict: null });
+  assert.deepEqual(summarize(initial), { correct: 0, total: 4, retryable: 0, penalty: 0, score: 0, verdict: null, pointsToSpecial: null });
+  assert.deepEqual(summarize(answer(initial)), { correct: 1, total: 4, retryable: 0, penalty: 0, score: 1, verdict: null, pointsToSpecial: null });
   const mixed = mixedSummary();
   Object.freeze(mixed.attempts);
-  assert.deepEqual(summarize(mixed), { correct: 2, total: 4, retryable: 2, penalty: 1, score: 1, verdict: 'fail' });
+  assert.deepEqual(summarize(mixed), { correct: 2, total: 4, retryable: 2, penalty: 1, score: 1, verdict: 'fail', pointsToSpecial: null });
   assert.equal(mixed.attempts.length, 4);
-  assert.deepEqual(summarize(start([], 'all', fails)), { correct: 0, total: 0, retryable: 0, penalty: 0, score: 0, verdict: null });
+  assert.deepEqual(summarize(start([], 'all', fails)), { correct: 0, total: 0, retryable: 0, penalty: 0, score: 0, verdict: null, pointsToSpecial: null });
 });
 
 test('summarize: exact 60 percent passes only a completed ordinary round', () => {
@@ -289,7 +289,7 @@ test('summarize: exact 60 percent passes only a completed ordinary round', () =>
       assert.equal(result.mode, 'retry');
       state = next(result);
     }
-    assert.deepEqual(summarize(state), { correct: count - correct, total: count - correct, retryable: 0, penalty: 0, score: count - correct, verdict: null });
+    assert.deepEqual(summarize(state), { correct: count - correct, total: count - correct, retryable: 0, penalty: 0, score: count - correct, verdict: null, pointsToSpecial: null });
   }
 });
 
@@ -309,11 +309,28 @@ test('summarize: wrong answers and timeouts cost one point, skips do not, and sc
       assert.equal(summarize(completed).verdict, null);
       state = next(completed);
     }
-    assert.deepEqual(summarize(state), { correct, total: 10, retryable: 10 - correct, penalty: wrong + timedOut, score, verdict });
+    assert.deepEqual(summarize(state), { correct, total: 10, retryable: 10 - correct, penalty: wrong + timedOut, score, verdict, pointsToSpecial: verdict === 'pass' ? Math.max(0, 9 - score) : null });
     state = next(answer(retry(state)));
     const stage = open(thinking(state));
     state = next(timeout(stage, stage.token));
     while (state.phase === 'thinking') state = next(skip(state, state.token));
-    assert.deepEqual(summarize(state), { correct: 1, total: 10 - correct, retryable: 9 - correct, penalty: 1, score: 0, verdict: null });
+    assert.deepEqual(summarize(state), { correct: 1, total: 10 - correct, retryable: 9 - correct, penalty: 1, score: 0, verdict: null, pointsToSpecial: null });
+  }
+});
+
+test('special reward uses the net score and rounds the required point count upward', () => {
+  for (const [correct, wrong, total, points] of [
+    [8, 0, 10, 1], [9, 0, 10, 0], [10, 0, 10, 0], [9, 1, 10, 1],
+    [9, 0, 11, 1], [10, 0, 11, 0], [5, 0, 10, null],
+  ] as const) {
+    const question = bank[0]!;
+    const attempts = Array.from({ length: total }, (_, i) => ({
+      questionId: question.id,
+      outcome: i < correct ? 'correct' as const : i < correct + wrong ? 'wrong' as const : 'skipped' as const,
+      timedOut: false,
+    }));
+    const state = { phase: 'summary' as const, mode: 'practice' as const, queue: Array.from({ length: total }, () => question), index: total, attempts };
+    assert.equal(summarize(state).pointsToSpecial, points);
+    assert.equal(summarize({ ...state, mode: 'retry' }).pointsToSpecial, null);
   }
 });
