@@ -567,6 +567,56 @@ for (const end of ['mute', 'summary'] as const) {
   });
 }
 
+test('delayed or failed music does not stall the quiz, and toggling on retries the real file', async ({ page }) => {
+  await page.addInitScript(() => {
+    const mix = { loops: 0, cues: 0 };
+    Object.assign(window, { quizBgmFixture: mix });
+    const BrowserAudio = window.AudioContext;
+    class Observed extends BrowserAudio {
+      override createBufferSource() {
+        const source = super.createBufferSource();
+        const start = source.start.bind(source);
+        source.start = (...args: Parameters<typeof start>) => { if (source.loop) mix.loops++; start(...args); };
+        return source;
+      }
+      override createOscillator() {
+        mix.cues++;
+        return super.createOscillator();
+      }
+    }
+    Object.defineProperty(window, 'AudioContext', { value: Observed });
+  });
+  let attempts = 0;
+  let unblock!: () => void;
+  const held = new Promise<void>(resolve => { unblock = resolve; });
+  await page.route('**/practice-bgm.mp3', async route => {
+    if (++attempts === 1) { await held; await route.abort(); }
+    else await route.continue();
+  });
+  const observe = () => page.evaluate(() =>
+    (window as unknown as { quizBgmFixture: { loops: number; cues: number } }).quizBgmFixture);
+  await page.clock.install();
+  await page.goto('/');
+  expect(attempts).toBe(0);
+  await page.getByRole('button', { name: '全問で開始' }).click();
+  await expect.poll(() => attempts).toBe(1);
+  await reveal(page).click();
+  await expect(choices(page)).toHaveCount(4);
+  await expect(countdown(page)).toHaveText('残り5秒');
+  await page.clock.runFor(5000);
+  await expect(heading(page)).toHaveText('不正解');
+  await expect.poll(async () => (await observe()).cues).toBeGreaterThanOrEqual(2);
+  expect((await observe()).loops).toBe(0);
+  const failed = page.waitForEvent('requestfailed', r => r.url().endsWith('/practice-bgm.mp3'));
+  unblock();
+  await failed;
+  const sound = page.getByRole('button', { name: '音', exact: true });
+  await sound.click();
+  await sound.click();
+  await expect.poll(() => attempts).toBe(2);
+  await expect.poll(async () => (await observe()).loops).toBe(1);
+});
+
 const portrait = (page: Page) => page.locator('.quiz-companion');
 const scene = (page: Page) => page.locator('.quiz-scene');
 const verdict = (page: Page) => page.locator('.quiz-verdict');
