@@ -90,7 +90,7 @@ test('screen module starts, forwards current tokens, and preserves the current r
   });
   expect(result).toEqual({
     intro: 'テスト用試験',
-    poses: ['neutral', 'cheer', 'cheer', 'cheer'].map(pose => [[`companion-${pose}.webp`, '', -1, true, -1]]),
+    poses: ['neutral', 'cheer', 'cheer', 'correct'].map(pose => [[`companion-${pose}.webp`, '', -1, true, -1]]),
     buttonsFor: [['全問で開始'], ['10問で開始', '全問で開始'], ['10問で開始', '全問で開始'], ['10問で開始', '30問で開始', '全問で開始']],
     startedWithBank: true, prompt: 'テスト用問題', firstFocus: true,
     partialFocus: true, partialProgress: '全2文字中1文字入力済み', partialPrompt: 'テスト用問題', partialSlots: 'あ＿', buttonUnchanged: true,
@@ -267,4 +267,40 @@ test('screen displays a scored summary with the correct portrait and decoration'
     { intro: [1, 'companion-neutral.webp', '', -1, true, -1], image: [1, 'companion-sad.webp', '', -1, true, -1], score: ['正解 6 / 10 問', 'ペナルティ 8 点', '得点 -2 点'], verdict: '不合格', pose: 'sad', fireworks: 0 },
     { intro: [1, 'companion-neutral.webp', '', -1, true, -1], image: [1, 'companion-neutral.webp', '', -1, true, -1], score: ['正解 6 / 10 問', 'ペナルティ 0 点', '得点 6 点'], verdict: null, pose: 'neutral', fireworks: 0 },
   ]);
+});
+
+test('each question result chooses only its own portrait, then returns to cheering', async ({ page }) => {
+  const actual = await page.evaluate(async () => {
+    const path = '/dist/src/main.js';
+    const { mount } = await import(path) as typeof import('./main.js');
+    const q: Question = {
+      id: 'pose', input: 'A', answer: 'A', reading: 'えー', prompt: '確認用', hint: null, explanation: '解説',
+      source: { year: '年度', exam: '試験', section: '科目', number: 1, url: 'https://example.com/', adapted: false },
+    };
+    const root = document.querySelector<HTMLElement>('#fixture')!;
+    const status = document.querySelector<HTMLElement>('#fixture-status')!;
+    const core = { mode: 'practice' as const, queue: [q, q], index: 0, attempts: [] };
+    const states = [['correct', false], ['wrong', false], ['wrong', true], ['skipped', false]] as const;
+    const result = [];
+    for (const [outcome, timedOut] of states) {
+      const end: QuizState = { ...core, phase: 'result', outcome, timedOut, question: q };
+      const thinking: QuizState = { ...core, index: 1, phase: 'thinking', question: q, token: Symbol() };
+      const stay = (state: QuizState) => state;
+      const quiz: QuizActions = {
+        start: () => end, next: () => thinking, reveal: stay, timeout: stay, choose: stay, skip: stay, retry: stay,
+        summarize: () => ({ correct: 0, total: 2, retryable: 0, penalty: 0, score: 0, verdict: null }),
+      };
+      mount(root, status, [q], quiz);
+      const click = (text: string) => Array.from(root.querySelectorAll('button')).find(b => b.textContent === text)!.click();
+      const images = () => Array.from(root.querySelectorAll<HTMLImageElement>('img.quiz-companion'), img => img.src.split('/').at(-1));
+      click('全問で開始');
+      const after = images();
+      click('次へ');
+      result.push([after, images()]);
+    }
+    return result;
+  });
+  expect(actual).toEqual(['correct', 'wrong', 'wrong', 'cheer'].map(pose => [
+    ['companion-' + pose + '.webp'], ['companion-cheer.webp'],
+  ]));
 });

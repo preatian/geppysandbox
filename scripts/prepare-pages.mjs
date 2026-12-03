@@ -26,6 +26,9 @@ async function loadSet(read) {
     entries.push(...await Promise.all(companions.map(async name => [name, await read(name)])));
   }
   if (main.includes('./companion-room.webp')) entries.push(['companion-room.webp', await read('companion-room.webp')]);
+  for (const name of ['companion-correct.webp', 'companion-wrong.webp']) {
+    if (main.includes(`./${name}`)) entries.push([name, await read(name)]);
+  }
   const sound = entries.find(([name]) => name === 'sound.js')?.[1];
   if (sound?.toString('utf8').includes('./practice-bgm.mp3')) {
     entries.push(['practice-bgm.mp3', await read('practice-bgm.mp3')]);

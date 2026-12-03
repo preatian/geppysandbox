@@ -643,7 +643,7 @@ async function solveForScore(page: Page, correct: number, total: number, checkPo
     }
     if (checkPose) {
       await expect(portrait(page)).toHaveCount(1);
-      await expect(portrait(page)).toHaveAttribute('data-pose', 'cheer');
+      await expect(portrait(page)).toHaveAttribute('data-pose', i < correct ? 'correct' : 'cheer');
     }
     await next(page);
   }
@@ -753,7 +753,7 @@ for (const width of [320, 390, 1024]) {
       expect(frame.y).toBeGreaterThanOrEqual(box.y + box.height);
     }
     await candidate(page, 'A').click();
-    await see('cheer');
+    await see('correct');
     await next(page);
     await see('happy');
     await page.getByRole('button', { name: '新しく始める', exact: true }).click();
@@ -864,3 +864,41 @@ test('reduced motion displays a still celebration', async ({ page }) => {
   await expect(fireworks(page)).toBeVisible();
   await expect(fireworks(page)).toHaveCSS('opacity', '0.8');
 });
+
+for (const width of [320, 390]) {
+  test('question portraits follow every practice and retry outcome at ' + width + 'px', async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    await celebrationBank(page, 5);
+    await pauseClock(page);
+    await page.goto('/');
+    const check = async (pose: string) => {
+      await expect(portrait(page)).toHaveCount(1);
+      await expect(portrait(page)).toHaveAttribute('data-pose', pose);
+      await expect.poll(() => portrait(page).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    };
+    const run = async (outcomes: readonly ('correct' | 'wrong' | 'timeout' | 'skipped')[]) => {
+      for (const outcome of outcomes) {
+        await check('cheer');
+        if (outcome === 'skipped') await clickAtClock(skip(page));
+        else {
+          await clickAtClock(reveal(page));
+          await check('cheer');
+          if (outcome === 'timeout') await page.clock.runFor(5000);
+          else {
+            const char = outcome === 'correct' ? 'A' : (await choices(page).allTextContents()).find(c => c !== 'A')!;
+            await clickAtClock(candidate(page, char));
+          }
+        }
+        await check(outcome === 'skipped' ? 'cheer' : outcome === 'correct' ? 'correct' : 'wrong');
+        await expect(fireworks(page)).toHaveCount(0);
+        await clickAtClock(page.getByRole('button', { name: '次へ', exact: true }));
+      }
+    };
+    await clickAtClock(page.getByRole('button', { name: '全問で開始', exact: true }));
+    await run(['correct', 'wrong', 'timeout', 'skipped', 'skipped']);
+    await clickAtClock(page.getByRole('button', { name: '再練習', exact: true }));
+    await run(['correct', 'wrong', 'timeout', 'skipped']);
+    await expect(verdict(page)).toHaveCount(0);
+  });
+}
