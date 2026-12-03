@@ -15,7 +15,8 @@ const room = 'companion-room.webp';
 const special = 'companion-special.webp';
 const reactionFiles = ['companion-correct.webp', 'companion-wrong.webp'];
 const audio = 'practice-bgm.mp3';
-const runtimeFiles = [...newModules, ...companionFiles, room, ...reactionFiles, special, audio];
+const rewardFiles = ['special-reward.js', 'companion-special-turn.webp', 'special-pass-voice.mp3'];
+const runtimeFiles = [...newModules, ...companionFiles, room, ...reactionFiles, special, audio, ...rewardFiles];
 type Build = '旧版' | '新版' | '次版';
 const pathFor = (id: string) => id === 'legacy' ? 'dist/src' : `releases/${id}`;
 
@@ -35,7 +36,8 @@ test('Pages artifact contains only the HTML and two coherent runtime sets', asyn
     ...(previousMain.includes('./companion-') ? companionFiles : []),
     ...(previousMain.includes('./companion-room.webp') ? [room] : []),
     ...[...reactionFiles, special].filter(name => previousMain.includes('./' + name)),
-    ...(previousSound.includes('./' + audio) ? [audio] : [])];
+    ...(previousSound.includes('./' + audio) ? [audio] : []),
+    ...(previousMain.includes('./special-reward.js') ? rewardFiles : [])];
   const entries = await readdir(site, { recursive: true, withFileTypes: true });
   expect(entries.filter((entry) => !entry.isDirectory()).map((entry) =>
     entry.isFile() ? join(entry.parentPath, entry.name).slice(site.length + 1) : 'unexpected file type',
@@ -115,11 +117,13 @@ async function withRollout<T>(check: (fixture: {
     if (label === '旧版') {
       entry = entry.replace(/^import .* from ['"]\.\/sound\.js['"];?\r?\n/m,
         'const createQuizSound = () => ({ setMusic() {}, playCue() {} });\n')
+        .replace(/^import .*special-reward\.js.*$/m, 'const startSpecialReward = () => ({stopVoice() {}, stopSpecialReward() {}});')
         .replace(/^.*(?:const room = new URL|scene\.style\.backgroundImage =).*\n/gm, '')
         .replace(/\.\/companion-(correct|wrong|special)\.webp/g, './companion-cheer.webp');
     } else {
       await writeFile(join(dir, 'dist/src/sound.js'), sound);
       await writeFile(join(dir, 'dist/src', audio), await readFile(join('dist/src', audio)));
+      await Promise.all(rewardFiles.map(async name => writeFile(join(dir, 'dist/src', name), await readFile(join('dist/src', name)))));
     }
     await writeFile(join(dir, 'dist/src/main.js'), entry);
     await Promise.all((label === '旧版' ? companionFiles : [...companionFiles, room, ...reactionFiles, special]).map(async name =>
@@ -144,9 +148,9 @@ async function withRollout<T>(check: (fixture: {
     const path = new URL(req.url!, 'http://127.0.0.1').pathname;
     const file = path === '/geppysandbox/' ? 'index.html' : path.slice('/geppysandbox/'.length);
     const isHtml = file === 'index.html';
-    const isImage = /^(dist\/src|releases\/[a-f0-9]{64})\/companion-(neutral|cheer|happy|sad|room|correct|wrong|special)\.webp$/.test(file);
-    const isAudio = /^(dist\/src|releases\/[a-f0-9]{64})\/practice-bgm\.mp3$/.test(file);
-    if (!isHtml && !isImage && !isAudio && !/^(dist\/src|releases\/[a-f0-9]{64})\/(main|questions|quiz|sound)\.js$/.test(file)) {
+    const isImage = /^(dist\/src|releases\/[a-f0-9]{64})\/companion-(neutral|cheer|happy|sad|room|correct|wrong|special|special-turn)\.webp$/.test(file);
+    const isAudio = /^(dist\/src|releases\/[a-f0-9]{64})\/(?:practice-bgm|special-pass-voice)\.mp3$/.test(file);
+    if (!isHtml && !isImage && !isAudio && !/^(dist\/src|releases\/[a-f0-9]{64})\/(main|questions|quiz|sound|special-reward)\.js$/.test(file)) {
       res.writeHead(404).end();
       return;
     }
@@ -473,5 +477,43 @@ test('special reward artwork is present only in releases that reference it', asy
     await expect(img).toHaveAttribute('data-pose', 'special');
     await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
     expect(await img.getAttribute('src')).toContain('/' + pathFor(currentId) + '/' + special);
+  });
+});
+
+test('new and retained special reward assets resolve within their own release', async ({ page }) => {
+  await withRollout(async ({ prepare, serve, url, reads }) => {
+    const entryId = async (folder: string) => {
+      const index = await readFile(join(folder, 'index.html'), 'utf8');
+      return index.match(/src="\.\/releases\/([a-f0-9]{64})\/main\.js"/)![1];
+    };
+    const first = await prepare('新版', 'reward-with-assets');
+    const firstId = await entryId(first);
+    serve(first);
+    const next = await prepare('次版', 'reward-successor');
+    const nextId = await entryId(next);
+    expect(nextId).not.toBe(firstId);
+    for (const name of rewardFiles) {
+      expect(await readFile(join(next, pathFor(firstId), name))).toEqual(await readFile(join(first, pathFor(firstId), name)));
+      expect(await readFile(join(next, pathFor(nextId), name))).toEqual(await readFile(join('dist/src', name)));
+    }
+    for (const [indexFrom, release, answer] of [[next, nextId, 'C'], [first, firstId, 'B']]) {
+      serve(next, indexFrom);
+      await page.goto(url);
+      await page.getByRole('button', { name: '10問で開始', exact: true }).click();
+      const voice = page.waitForResponse(r => r.url().includes('/' + pathFor(release) + '/special-pass-voice.mp3'));
+      const drawing = page.waitForResponse(r => r.url().includes('/' + pathFor(release) + '/companion-special-turn.webp'));
+      for (let i = 0; i < 10; i++) {
+        if (i === 9) await page.getByRole('button', { name: 'わからない', exact:true }).click();
+        else {
+          await page.getByRole('button', { name: 'わかった', exact: true }).click();
+          await page.getByRole('group', { name: '文字候補' }).getByRole('button', { name: answer, exact: true }).click();
+        }
+        await page.getByRole('button', {name:'次へ',exact:true}).click();
+      }
+      await expect(page.locator('.quiz-reward-caption')).toHaveText('すっごーい！ 頑張ったねー！');
+      expect((await voice).ok()).toBe(true);
+      expect((await drawing).ok()).toBe(true);
+      for(const name of rewardFiles) expect(reads.get(pathFor(release) + '/' + name)).toBeGreaterThan(0);
+    }
   });
 });
