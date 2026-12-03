@@ -79,7 +79,7 @@ export function timeout(state: QuizState, token: symbol): QuizState {
 }
 
 export function skip(state: QuizState, token: symbol): QuizState {
-  return (state.phase === 'thinking' || state.phase === 'question') && state.token === token
+  return state.phase === 'thinking' && state.token === token
     ? finishQuestion(state, 'skipped') : state;
 }
 
@@ -100,8 +100,10 @@ export function retry(state: QuizState): QuizState {
 export function summarize(state: QuizState): Summary {
   const correct = state.attempts.filter((attempt) => attempt.outcome === 'correct').length;
   const total = state.queue.length;
+  const penalty = state.attempts.filter((attempt) => attempt.outcome === 'wrong').length;
+  const score = correct - penalty;
   const verdict = state.phase === 'summary' && state.mode === 'practice' && total > 0
-    ? correct * 5 >= total * 3 ? 'pass' : 'fail'
+    ? score * 5 >= total * 3 ? 'pass' : 'fail'
     : null;
-  return { correct, total, retryable: state.attempts.length - correct, verdict };
+  return { correct, total, retryable: state.attempts.length - correct, penalty, score, verdict };
 }

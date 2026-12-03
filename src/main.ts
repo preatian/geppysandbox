@@ -71,6 +71,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
       if (!soundEnabled || inRound(view.phase)) sound.setMusic(soundEnabled);
       return;
     }
+    if (action.type === 'skip' && view.phase !== 'thinking') return;
     if ('token' in action) {
       if ((view.phase !== 'thinking' && view.phase !== 'question') || view.token !== action.token) return;
       if (view.phase === 'question' && countdown?.token === action.token && performance.now() >= countdown.deadline) {
@@ -177,7 +178,6 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
           if (i === 0) firstCandidate = candidate;
         });
         body.append(controls);
-        button('わからない', { type: 'skip', token: view.token });
         progress = '全' + chars.length + '文字中' + view.position + '文字入力済み';
         break;
       }
@@ -200,6 +200,8 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         heading.textContent = '集計';
         const score = quiz.summarize(view);
         paragraph('正解 ' + score.correct + ' / ' + score.total + ' 問');
+        paragraph('ペナルティ ' + score.penalty + ' 点');
+        paragraph('得点 ' + score.score + ' 点');
         pose = 'neutral';
         if (score.verdict !== null) {
           const passed = score.verdict === 'pass';
