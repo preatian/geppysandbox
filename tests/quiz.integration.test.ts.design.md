@@ -2,6 +2,19 @@
 
 画面を介さず、出題・集計・再練習をつなげたときの振る舞い。
 
+# 依存関係
+
+破線は乱数関数を引数に渡す依存。
+
+```mermaid
+flowchart TD
+    retryCase["出題・再練習"] --> finish
+    retryCase -.-> random
+    sourceCase["登録データ"] --> finish
+    sourceCase -.-> random
+    finish -.-> random
+```
+
 # 設計
 
 [ディレクトリ設計](DESIGN.md)

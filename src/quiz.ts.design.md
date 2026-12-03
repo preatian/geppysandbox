@@ -2,6 +2,23 @@
 
 画面に依存せず、文字候補の生成から結果の集計までクイズを進行させる規則。
 
+# 依存関係
+
+```mermaid
+flowchart LR
+    start --> shuffleQuestions
+    start --> openQuestion
+    next --> openQuestion
+    retry --> openQuestion
+    reveal --> splitAnswer
+    reveal --> makeCandidates
+    choose --> splitAnswer
+    choose --> makeCandidates
+    choose --> finishQuestion
+    timeout --> finishQuestion
+    skip --> finishQuestion
+```
+
 # 設計
 
 [ディレクトリ設計](DESIGN.md) · [型の定義](types.ts.design.md)

@@ -2,6 +2,18 @@
 
 練習のBGMと操作結果の効果音を鳴らすこと。
 
+# 依存関係
+
+実線は呼び出し、破線は戻り値として公開する関数。
+
+```mermaid
+flowchart TD
+    createQuizSound -.-> setMusic
+    createQuizSound -.-> playCue
+    setMusic --> loadMusic
+    playCue --> note
+```
+
 # 設計
 
 [ディレクトリ設計](DESIGN.md) · [音の仕様](../docs/quiz-spec.md#音)
