@@ -12,7 +12,11 @@
     .quiz-header { position: relative; min-height: 56px; }
     .quiz-header h1 { margin: 0; }
     .quiz-scene { position: relative; width: min(100%, 420px); aspect-ratio: 4 / 3; margin: .5rem auto; border-radius: 1rem; overflow: hidden; background: #f6eaf1 center / cover no-repeat; }
-    .quiz-companion { position: absolute; left: 34%; bottom: 2%; transform: translateX(-50%); width: min(49%, 160px); height: auto; aspect-ratio: 2 / 3; object-fit: contain; }
+    .quiz-companion, .quiz-reward-frame { position: absolute; left: 34%; bottom: 2%; transform: translateX(-50%); width: min(49%, 160px); height: auto; aspect-ratio: 2 / 3; object-fit: contain; }
+    .quiz-reward-frame { pointer-events: none; }
+    .quiz-reward-still-hidden { visibility: hidden; }
+    .quiz-reward-caption { font-weight: 700; }
+    .quiz-reward-credit { font-size: .875rem; }
     .quiz-verdict { font-size: 1.35rem; font-weight: bold; }
     .quiz-verdict[data-verdict="pass"] { color: #17655d; }
     .quiz-verdict[data-verdict="fail"] { color: #8a3e5a; }

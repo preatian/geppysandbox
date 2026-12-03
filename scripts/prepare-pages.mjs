@@ -33,6 +33,14 @@ async function loadSet(read) {
   if (sound?.toString('utf8').includes('./practice-bgm.mp3')) {
     entries.push(['practice-bgm.mp3', await read('practice-bgm.mp3')]);
   }
+  if (/^\s*import\s+[^;'"]+\s+from\s+['"]\.\/special-reward\.js['"]\s*;?\s*$/m.test(main)) {
+    const name = 'special-reward.js';
+    const reward = await read(name);
+    entries.push([name, reward]);
+    for (const asset of ['companion-special-turn.webp', 'special-pass-voice.mp3']) {
+      if (reward.toString('utf8').includes(`./${asset}`)) entries.push([asset, await read(asset)]);
+    }
+  }
   return entries;
 }
 const legacy = 'dist/src';
