@@ -98,7 +98,7 @@ async function withRollout<T>(check: (fixture: {
   serve: (site: string, htmlFrom?: string) => void;
   reads: Map<string, number>;
   fault: (name: 'missing' | 'corrupt', module?: 'questions.js' | 'sound.js' | 'companion-cheer.webp' | 'companion-room.webp' | 'practice-bgm.mp3') => void;
-}) => Promise<T>): Promise<T> {
+}) => Promise<T>, audioContentType = 'audio/mpeg'): Promise<T> {
   const root = await mkdtemp(join(tmpdir(), 'quiz-pages-'));
   const index = await readFile('index.html', 'utf8');
   const main = await readFile('dist/src/main.js', 'utf8');
@@ -151,7 +151,7 @@ async function withRollout<T>(check: (fixture: {
       const bytes = await readFile(join(isHtml ? htmlFrom : served, file));
       if (file.endsWith('/' + brokenModule) && failure === 'missing') { res.writeHead(404).end(); return; }
       res.writeHead(200, {
-        'Content-Type': isHtml ? 'text/html; charset=utf-8' : isImage ? 'image/webp' : isAudio ? 'audio/mpeg' : 'text/javascript; charset=utf-8',
+        'Content-Type': isHtml ? 'text/html; charset=utf-8' : isImage ? 'image/webp' : isAudio ? audioContentType : 'text/javascript; charset=utf-8',
         'Cache-Control': isHtml ? 'no-store' : 'public, max-age=3600, immutable',
       }).end(file.endsWith('/' + brokenModule) && failure === 'corrupt' ? '// wrong bundle' : bytes);
     } catch {
@@ -323,7 +323,7 @@ test('the published music comes from the current release and decodes in the brow
   const response = await loaded;
   const entry = await page.locator('script[type=module]').getAttribute('src');
   expect(response.url()).toBe(new URL(audio, new URL(entry!, baseURL!)).href);
-  expect(response.headers()['content-type']).toMatch(/^audio\/mpeg\b/);
+  expect(response.headers()['content-type']).toMatch(/^audio\/(?:mpeg|mp3)(?:\s*;|$)/i);
   expect(response.ok()).toBe(true);
   const media = await page.evaluate(async (url) => {
     const ctx = new AudioContext();
@@ -336,39 +336,60 @@ test('the published music comes from the current release and decodes in the brow
   expect(media.duration).toBeCloseTo(36.923, 2);
 });
 
-test('release rollover retains the appropriate music for the old HTML', async ({ page }) => {
-  test.skip(Boolean(process.env.PAGES_URL), 'Requires a controlled release switch.');
-  await withRollout(async ({ url, prepare, serve, reads }) => {
-    const old = await prepare('旧版', 'pre-audio');
-    serve(old);
-    const withMusic = await prepare('新版', 'with-music');
-    const oldHtml = await readFile(join(old, 'index.html'), 'utf8');
-    const oldId = oldHtml.match(/src="\.\/releases\/([a-f0-9]{64})\/main\.js"/)![1];
-    const newHtml = await readFile(join(withMusic, 'index.html'), 'utf8');
-    const newId = newHtml.match(/src="\.\/releases\/([a-f0-9]{64})\/main\.js"/)![1];
-    expect(newHtml).toContain(`content="${oldId}"`);
-    await expect(readFile(join(withMusic, pathFor(oldId), audio))).rejects.toMatchObject({ code: 'ENOENT' });
-    serve(withMusic, old);
-    await start(page, url, '旧版');
-    await answer(page, '旧版');
-    serve(withMusic);
-    const active = await prepare('次版', 'successor-with-music');
-    serve(active, withMusic);
-    reads.clear();
-    const request = page.waitForResponse(res => res.url().endsWith('/' + audio));
-    await start(page, url, '新版');
-    expect((await request).ok()).toBe(true);
-    expect(reads.get(`${pathFor(newId)}/${audio}`)).toBe(1);
-    await answer(page, '新版');
-  });
-});
+function releaseOf(html: string): string {
+  return html.match(/src="\.\/releases\/([a-f0-9]{64})\/main\.js"/)![1];
+}
 
-test('a missing MP3 in the retained release blocks publication', async () => {
-  test.skip(Boolean(process.env.PAGES_URL), 'Requires a controlled release switch.');
-  await withRollout(async ({ prepare, serve, fault, output }) => {
-    serve(await prepare('新版', 'with-music-before-missing'));
-    fault('missing', audio);
-    await expect(prepare('次版', 'no-upload')).rejects.toThrow(/Cannot retain .*practice-bgm\.mp3/);
-    await expect(readdir(output('no-upload'))).rejects.toMatchObject({ code: 'ENOENT' });
+for (const mediaType of ['audio/mpeg', 'audio/mp3'] as const) {
+  test(`release rollover preserves the old music served as ${mediaType}`, async ({ page }) => {
+    test.skip(Boolean(process.env.PAGES_URL), 'Requires a controlled release switch.');
+    await withRollout(async ({ url, prepare, serve, reads }) => {
+      const old = await prepare('旧版', 'pre-audio');
+      serve(old);
+      const withMusic = await prepare('新版', 'with-music');
+      const oldId = releaseOf(await readFile(join(old, 'index.html'), 'utf8'));
+      const withMusicHtml = await readFile(join(withMusic, 'index.html'), 'utf8');
+      const withMusicId = releaseOf(withMusicHtml);
+      expect(withMusicHtml).toContain(`content="${oldId}"`);
+      await expect(readFile(join(withMusic, pathFor(oldId), audio))).rejects.toMatchObject({ code: 'ENOENT' });
+      serve(withMusic, old);
+      await start(page, url, '旧版');
+      await answer(page, '旧版');
+      serve(withMusic);
+      const successor = await prepare('次版', 'successor-with-music');
+      expect(await readFile(join(successor, 'index.html'), 'utf8')).toContain(`content="${withMusicId}"`);
+      expect(await readFile(join(successor, pathFor(withMusicId), audio)))
+        .toEqual(await readFile(join(withMusic, pathFor(withMusicId), audio)));
+      serve(successor, withMusic);
+      reads.clear();
+      const request = page.waitForResponse(res => res.url().endsWith('/' + audio));
+      await start(page, url, '新版');
+      const response = await request;
+      expect(response.ok()).toBe(true);
+      expect(response.headers()['content-type']).toBe(mediaType);
+      expect(reads.get(`${pathFor(withMusicId)}/${audio}`)).toBe(1);
+      const decoded = await page.evaluate(async url => {
+        const ctx = new AudioContext();
+        try {
+          return (await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer())).duration;
+        } finally { await ctx.close(); }
+      }, response.url());
+      expect(decoded).toBeCloseTo(36.923, 2);
+      await answer(page, '新版');
+    }, mediaType);
   });
-});
+}
+
+for (const condition of ['missing', 'html', 'corrupt'] as const) {
+  test(`a retained MP3 that is ${condition} blocks publication`, async () => {
+    test.skip(Boolean(process.env.PAGES_URL), 'Requires a controlled release switch.');
+    await withRollout(async ({ prepare, serve, fault, output }) => {
+      serve(await prepare('新版', 'with-music'));
+      if (condition !== 'html') fault(condition, audio);
+      await expect(prepare('次版', 'no-upload')).rejects.toThrow(
+        condition === 'corrupt' ? /Retained release digest does not match/ : /Cannot retain .*practice-bgm\.mp3/,
+      );
+      await expect(readdir(output('no-upload'))).rejects.toMatchObject({ code: 'ENOENT' });
+    }, condition === 'html' ? 'text/html' : 'audio/mpeg');
+  });
+}
