@@ -12,7 +12,8 @@ const oldModules = ['main.js', 'questions.js', 'quiz.js'];
 const newModules = [...oldModules, 'sound.js'];
 const companionFiles = ['neutral', 'cheer', 'happy', 'sad'].map(pose => `companion-${pose}.webp`);
 const room = 'companion-room.webp';
-const runtimeFiles = [...newModules, ...companionFiles, room];
+const audio = 'practice-bgm.mp3';
+const runtimeFiles = [...newModules, ...companionFiles, room, audio];
 type Build = '旧版' | '新版' | '次版';
 const pathFor = (id: string) => id === 'legacy' ? 'dist/src' : `releases/${id}`;
 
@@ -26,9 +27,12 @@ test('Pages artifact contains only the HTML and two coherent runtime sets', asyn
   expect(previous).toBeTruthy();
   expect(previous).not.toBe(active);
   const previousMain = await readFile(join(site, pathFor(previous!), 'main.js'), 'utf8');
-  const expectedPrevious = [...(previousMain.includes("'./sound.js'") ? newModules : oldModules),
+  const previousHasSound = previousMain.includes("'./sound.js'");
+  const previousSound = previousHasSound ? await readFile(join(site, pathFor(previous!), 'sound.js'), 'utf8') : '';
+  const expectedPrevious = [...(previousHasSound ? newModules : oldModules),
     ...(previousMain.includes('./companion-') ? companionFiles : []),
-    ...(previousMain.includes('./companion-room.webp') ? [room] : [])];
+    ...(previousMain.includes('./companion-room.webp') ? [room] : []),
+    ...(previousSound.includes('./' + audio) ? [audio] : [])];
   const entries = await readdir(site, { recursive: true, withFileTypes: true });
   expect(entries.filter((entry) => !entry.isDirectory()).map((entry) =>
     entry.isFile() ? join(entry.parentPath, entry.name).slice(site.length + 1) : 'unexpected file type',
@@ -93,7 +97,7 @@ async function withRollout<T>(check: (fixture: {
   prepare: (build: Build, folder: string) => Promise<string>;
   serve: (site: string, htmlFrom?: string) => void;
   reads: Map<string, number>;
-  fault: (name: 'missing' | 'corrupt', module?: 'questions.js' | 'sound.js' | 'companion-cheer.webp' | 'companion-room.webp') => void;
+  fault: (name: 'missing' | 'corrupt', module?: 'questions.js' | 'sound.js' | 'companion-cheer.webp' | 'companion-room.webp' | 'practice-bgm.mp3') => void;
 }) => Promise<T>): Promise<T> {
   const root = await mkdtemp(join(tmpdir(), 'quiz-pages-'));
   const index = await readFile('index.html', 'utf8');
@@ -111,6 +115,7 @@ async function withRollout<T>(check: (fixture: {
         .replace(/^.*(?:const room = new URL|scene\.style\.backgroundImage =).*\n/gm, '');
     } else {
       await writeFile(join(dir, 'dist/src/sound.js'), sound);
+      await writeFile(join(dir, 'dist/src', audio), await readFile(join('dist/src', audio)));
     }
     await writeFile(join(dir, 'dist/src/main.js'), entry);
     await Promise.all((label === '旧版' ? companionFiles : [...companionFiles, room]).map(async name =>
@@ -136,7 +141,8 @@ async function withRollout<T>(check: (fixture: {
     const file = path === '/geppysandbox/' ? 'index.html' : path.slice('/geppysandbox/'.length);
     const isHtml = file === 'index.html';
     const isImage = /^(dist\/src|releases\/[a-f0-9]{64})\/companion-(neutral|cheer|happy|sad|room)\.webp$/.test(file);
-    if (!isHtml && !isImage && !/^(dist\/src|releases\/[a-f0-9]{64})\/(main|questions|quiz|sound)\.js$/.test(file)) {
+    const isAudio = /^(dist\/src|releases\/[a-f0-9]{64})\/practice-bgm\.mp3$/.test(file);
+    if (!isHtml && !isImage && !isAudio && !/^(dist\/src|releases\/[a-f0-9]{64})\/(main|questions|quiz|sound)\.js$/.test(file)) {
       res.writeHead(404).end();
       return;
     }
@@ -145,7 +151,7 @@ async function withRollout<T>(check: (fixture: {
       const bytes = await readFile(join(isHtml ? htmlFrom : served, file));
       if (file.endsWith('/' + brokenModule) && failure === 'missing') { res.writeHead(404).end(); return; }
       res.writeHead(200, {
-        'Content-Type': isHtml ? 'text/html; charset=utf-8' : isImage ? 'image/webp' : 'text/javascript; charset=utf-8',
+        'Content-Type': isHtml ? 'text/html; charset=utf-8' : isImage ? 'image/webp' : isAudio ? 'audio/mpeg' : 'text/javascript; charset=utf-8',
         'Cache-Control': isHtml ? 'no-store' : 'public, max-age=3600, immutable',
       }).end(file.endsWith('/' + brokenModule) && failure === 'corrupt' ? '// wrong bundle' : bytes);
     } catch {
@@ -303,5 +309,66 @@ test('a missing room in the retained release blocks publishing', async () => {
     fault('missing', room);
     await expect(prepare('次版', 'broken-room')).rejects.toThrow(/Cannot retain .*companion-room\.webp/);
     await expect(readdir(output('broken-room'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
+
+test('the published music comes from the current release and decodes in the browser', async ({ page, baseURL }) => {
+  let reads = 0;
+  page.on('request', req => { if (req.url().endsWith('/' + audio)) reads++; });
+  await page.goto(baseURL!);
+  expect(reads).toBe(0);
+  await expect(page.getByText('BGMのクレジット', { exact: true })).toHaveCount(0);
+  const loaded = page.waitForResponse(res => res.url().endsWith('/' + audio));
+  await page.getByRole('button', { name: '10問で開始', exact: true }).click();
+  const response = await loaded;
+  const entry = await page.locator('script[type=module]').getAttribute('src');
+  expect(response.url()).toBe(new URL(audio, new URL(entry!, baseURL!)).href);
+  expect(response.headers()['content-type']).toMatch(/^audio\/mpeg\b/);
+  expect(response.ok()).toBe(true);
+  const media = await page.evaluate(async (url) => {
+    const ctx = new AudioContext();
+    try {
+      const decoded = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+      return { channels: decoded.numberOfChannels, duration: decoded.duration };
+    } finally { await ctx.close(); }
+  }, response.url());
+  expect(media.channels).toBe(2);
+  expect(media.duration).toBeCloseTo(36.923, 2);
+});
+
+test('release rollover retains the appropriate music for the old HTML', async ({ page }) => {
+  test.skip(Boolean(process.env.PAGES_URL), 'Requires a controlled release switch.');
+  await withRollout(async ({ url, prepare, serve, reads }) => {
+    const old = await prepare('旧版', 'pre-audio');
+    serve(old);
+    const withMusic = await prepare('新版', 'with-music');
+    const oldHtml = await readFile(join(old, 'index.html'), 'utf8');
+    const oldId = oldHtml.match(/src="\.\/releases\/([a-f0-9]{64})\/main\.js"/)![1];
+    const newHtml = await readFile(join(withMusic, 'index.html'), 'utf8');
+    const newId = newHtml.match(/src="\.\/releases\/([a-f0-9]{64})\/main\.js"/)![1];
+    expect(newHtml).toContain(`content="${oldId}"`);
+    await expect(readFile(join(withMusic, pathFor(oldId), audio))).rejects.toMatchObject({ code: 'ENOENT' });
+    serve(withMusic, old);
+    await start(page, url, '旧版');
+    await answer(page, '旧版');
+    serve(withMusic);
+    const active = await prepare('次版', 'successor-with-music');
+    serve(active, withMusic);
+    reads.clear();
+    const request = page.waitForResponse(res => res.url().endsWith('/' + audio));
+    await start(page, url, '新版');
+    expect((await request).ok()).toBe(true);
+    expect(reads.get(`${pathFor(newId)}/${audio}`)).toBe(1);
+    await answer(page, '新版');
+  });
+});
+
+test('a missing MP3 in the retained release blocks publication', async () => {
+  test.skip(Boolean(process.env.PAGES_URL), 'Requires a controlled release switch.');
+  await withRollout(async ({ prepare, serve, fault, output }) => {
+    serve(await prepare('新版', 'with-music-before-missing'));
+    fault('missing', audio);
+    await expect(prepare('次版', 'no-upload')).rejects.toThrow(/Cannot retain .*practice-bgm\.mp3/);
+    await expect(readdir(output('no-upload'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
