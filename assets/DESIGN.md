@@ -12,6 +12,7 @@ flowchart LR
     wrong["companion-wrong.webp"]
     happy["companion-happy.webp"]
     special["companion-special.webp"]
+    specialTurn["companion-special-turn.webp"]
     sad["companion-sad.webp"]
     room["companion-room.webp"]
 ```
@@ -28,5 +29,7 @@ flowchart LR
 - `companion-correct.webp`：一問の正解。胸元で小さくこぶしを握って笑う。
 - `companion-wrong.webp`：一問の不正解。腕を自然に下ろしたまま、肩を少し落とす。
 - `companion-room.webp`：アニメ調の部屋。右のベッド横に大きなクマ、左の窓辺に花と紅茶を置く。人物は描き込まない。横長 3:2 の WebP とし、4:3 に中央から切り出してもクマの顔が残る構図にする。
+
+- `companion-special-turn.webp`：特別演出の8コマを、先頭から順に横4×縦2に並べた透過の画像。1コマは同じ2:3の枠で、最後はウインクと投げキッス。絵と動きは[試作で確認した演出](../src/special-reward.ts.design.md#設計)を使う。
 
 立ち絵はすべてチャットで確認した黒ニーハイ版の女の子を使う。透過背景の WebP とし、2:3 の同じ比率で、髪の先から靴底まで収める。
