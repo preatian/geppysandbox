@@ -9,6 +9,7 @@ flowchart LR
     main["main.ts"] --> questions["questions.ts"]
     main --> quiz["quiz.ts"]
     main --> sound["sound.ts"]
+    main --> reward["special-reward.ts"]
     main -.-> types["types.ts"]
     questions -.-> types
     quiz -.-> types
@@ -25,3 +26,5 @@ flowchart LR
 - `quiz.ts`：画面に依存せず、文字候補の生成から結果の集計までクイズを進行させる規則。[関数仕様と単体テストケース](quiz.ts.design.md)
 - `main.ts`：クイズの状態を画面に反映し、利用者の操作をクイズに渡すこと。[画面の詳細設計](main.ts.design.md)
 - `sound.ts`：練習のBGMと操作結果の効果音を鳴らすこと。[音の詳細設計](sound.ts.design.md)
+
+- `special-reward.ts`：特別合格の立ち絵の動きとボイスを管理すること。[演出の詳細設計](special-reward.ts.design.md)
