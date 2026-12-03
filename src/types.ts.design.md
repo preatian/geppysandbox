@@ -89,3 +89,4 @@
 - `penalty`（`number`）：誤答と時間切れに付いたペナルティの合計。
 - `score`（`number`）：`correct - penalty`。負の値も取り得る。
 - `verdict`（`'pass' | 'fail' | null`）：合格・不合格。通常の練習で1問以上を終えた集計以外は `null`。
+- `pointsToSpecial`（`number | null`）：特別演出までに必要な追加得点。`0` は達成、正の数はあと何点かを示す。合格以外は `null`。
