@@ -13,7 +13,7 @@ if (!origin.pathname.endsWith('/') || origin.search || origin.hash || origin.use
 const names = ['main.js', 'questions.js', 'quiz.js'];
 const companions = ['neutral', 'cheer', 'happy', 'sad'].map(pose => `companion-${pose}.webp`);
 const webp = /^image\/webp\b/i;
-const mp3 = /^audio\/mpeg\b/i;
+const mp3 = /^audio\/(?:mpeg|mp3)(?:\s*;|$)/i;
 const javascript = /^(?:text|application)\/(?:java|ecma)script\b/i;
 const importsSound = /^\s*import\s+(?:[^;'"\r\n]+?\s+from\s+)?(['"])\.\/sound\.js\1\s*;?\s*$/m;
 
