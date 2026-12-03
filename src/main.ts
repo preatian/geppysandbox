@@ -1,6 +1,7 @@
 import { questions } from './questions.js';
 import * as rules from './quiz.js';
 import { createQuizSound, type QuizSound } from './sound.js';
+import { startSpecialReward, type SpecialReward } from './special-reward.js';
 import type { Question, QuizState, RoundLength } from './types.js';
 
 const letterTimeMs = 5000;
@@ -27,6 +28,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
   const intro: View = { phase: 'intro', bankSize: bank.length };
   let view: View = intro;
   let soundEnabled = true;
+  let specialReward: SpecialReward | undefined;
   const inRound = (phase: View['phase']) => phase !== 'intro' && phase !== 'summary';
   let countdown: { token: symbol; deadline: number; timer?: number } | undefined;
 
@@ -35,6 +37,10 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     if (countdown) window.clearTimeout(countdown.timer);
     countdown = undefined;
     const previous = view;
+    if (previous.phase === 'summary' && nextView.phase !== 'summary') {
+      specialReward?.stopSpecialReward();
+      specialReward = undefined;
+    }
     view = nextView;
     render(root, status, previous, view, dispatch);
     if (view.phase === 'question') {
@@ -48,6 +54,10 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
       if (nextView.phase === 'result' && (nextView.outcome === 'correct' || nextView.outcome === 'wrong')) {
         sound.playCue(nextView.outcome);
       }
+    }
+    if (previous.phase !== 'summary' && nextView.phase === 'summary') {
+      const scene = root.querySelector<HTMLElement>('.quiz-scene[data-reward="special"]');
+      if (scene) specialReward = startSpecialReward(scene, soundEnabled);
     }
   }
 
@@ -68,6 +78,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     if (action.type === 'toggleSound') {
       soundEnabled = !soundEnabled;
       root.querySelector('.sound-toggle')?.setAttribute('aria-pressed', String(soundEnabled));
+      if (!soundEnabled) specialReward?.stopVoice();
       if (!soundEnabled || inRound(view.phase)) sound.setMusic(soundEnabled);
       return;
     }
@@ -211,7 +222,11 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
           const verdict = paragraph(passed ? '合格' : '不合格');
           verdict.className = 'quiz-verdict';
           verdict.dataset.verdict = score.verdict;
-          if (score.pointsToSpecial === 0) paragraph('特別演出達成');
+          if (pose === 'special') {
+            paragraph('特別演出達成');
+            paragraph('すっごーい！ 頑張ったねー！').className = 'quiz-reward-caption';
+            paragraph('VOICEVOX:四国めたん').className = 'quiz-reward-credit';
+          }
           else if (score.pointsToSpecial !== null) paragraph(`特別演出まであと${score.pointsToSpecial}点`);
           if (passed && previous?.phase !== 'summary') header.insertAdjacentHTML('beforeend', fireworksSvg);
         }
@@ -235,6 +250,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     companion.src = new URL(imagePath, import.meta.url).href;
     const scene = document.createElement('div');
     scene.className = 'quiz-scene';
+    if (pose === 'special') scene.dataset.reward = 'special';
     scene.setAttribute('aria-hidden', 'true');
     const room = new URL('./companion-room.webp', import.meta.url);
     scene.style.backgroundImage = `url("${room.href}")`;

@@ -928,6 +928,22 @@ for (const [correct, wrong, note, pose] of [
     }
     await expect(verdict(page)).toHaveText('合格');
     await expect(page.getByText(note, { exact: true })).toBeVisible();
+    const caption = page.getByText('すっごーい！ 頑張ったねー！', { exact: true });
+    if (pose === 'special') {
+      await expect(caption).toBeVisible();
+      await expect(page.getByText('VOICEVOX:四国めたん', { exact: true })).toBeVisible();
+      const frame = page.locator('canvas.quiz-reward-frame');
+      await expect(frame).toHaveCount(1);
+      const box = (await frame.boundingBox())!;
+      const area = (await scene(page).boundingBox())!;
+      expect(box.y).toBeGreaterThan(area.y);
+      expect(box.y + box.height).toBeLessThan(area.y + area.height);
+      expect(box.x + box.width).toBeLessThan(area.x + area.width * .6);
+      if (correct === 10) await expect(frame).toHaveAttribute('data-frame', '7');
+    } else {
+      await expect(caption).toHaveCount(0);
+      await expect(page.locator('canvas.quiz-reward-frame')).toHaveCount(0);
+    }
     await expect(portrait(page)).toHaveAttribute('data-pose', pose);
     await expect.poll(() => portrait(page).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     await expect(page.getByRole('button', { name: '新しく始める', exact: true })).toBeEnabled();
@@ -939,3 +955,91 @@ for (const [correct, wrong, note, pose] of [
     }
   });
 }
+
+for (const mode of ['on', 'muted', 'reject', 'failed'] as const) {
+  test(`special reward voice respects ${mode} without delaying controls`, async ({ page }) => {
+    await celebrationBank(page, 1);
+    await page.addInitScript((m) => {
+      const fixture = { starts: 0, stops: 0, detached: 0, live: false, source: '', order: [] as string[], complete() {} };
+      const nativePlay = HTMLMediaElement.prototype.play;
+      const nativePause = HTMLMediaElement.prototype.pause;
+      const nativeLoad = HTMLMediaElement.prototype.load;
+      const BrowserSource = AudioBufferSourceNode.prototype.stop;
+      AudioBufferSourceNode.prototype.stop = function (...args) {
+        if (this.loop) fixture.order.push('bgm stopped');
+        return BrowserSource.apply(this, args);
+      };
+      HTMLMediaElement.prototype.play = function () {
+        if (!this.src.endsWith('/special-pass-voice.mp3')) return nativePlay.call(this);
+        const elem = this;
+        fixture.starts++;
+        fixture.order.push('voice requested');
+        fixture.source = this.src;
+        if (m === 'reject') return Promise.reject(new DOMException('Not allowed', 'NotAllowedError'));
+        if (m === 'failed') return nativePlay.call(this);
+        return new Promise<void>(resolve => { fixture.complete = () => { fixture.live = Boolean(elem.getAttribute('src')); resolve(); }; });
+      };
+      HTMLMediaElement.prototype.pause = function () {
+        if (!this.src.endsWith('/special-pass-voice.mp3')) return nativePause.call(this);
+        fixture.stops++;
+        fixture.live = false;
+      };
+      HTMLMediaElement.prototype.load = function () {
+        if (this.getAttribute('src') === null) fixture.detached++;
+        return nativeLoad.call(this);
+      };
+      Object.assign(window, { rewardFixture: fixture });
+    }, mode);
+    if (mode === 'failed') await page.route('**/special-pass-voice.mp3', route => route.abort());
+    await page.goto('/');
+    const audioToggle = page.getByRole('button', { name: '音', exact: true });
+    if (mode === 'muted') await audioToggle.click();
+    await page.getByRole('button', { name: '全問で開始', exact: true }).click();
+    await reveal(page).click();
+    await candidate(page, 'A').click();
+    await next(page);
+    await expect(page.locator('.quiz-reward-caption')).toHaveText('すっごーい！ 頑張ったねー！');
+    const reset = page.getByRole('button', { name: '新しく始める', exact: true });
+    await expect(reset).toBeEnabled();
+    const stats = () => page.evaluate(() => {
+      const f = (window as unknown as { rewardFixture: { starts: number; stops: number; detached: number; live: boolean; order: string[] } }).rewardFixture;
+      return { starts:f.starts, stops:f.stops, detached:f.detached,live:f.live,order:f.order };
+    });
+    expect((await stats()).starts).toBe(mode === 'muted' ? 0 : 1);
+    if (mode === 'on') {
+      await audioToggle.click();
+      await audioToggle.click();
+    } else if (mode === 'muted') await audioToggle.click();
+    await reset.click();
+    await expect(page.getByRole('button', { name: '全問で開始', exact: true })).toBeVisible();
+    await page.evaluate(() => { (window as unknown as { rewardFixture: { complete(): void } }).rewardFixture.complete(); });
+    const result = await stats();
+    expect(result.live).toBe(false);
+    expect(result.starts).toBe(mode === 'muted' ? 0 : 1);
+    if (mode === 'on') {
+      expect(result.stops).toBe(1);
+      expect(result.detached).toBe(1);
+      if (result.order.includes('bgm stopped')) expect(result.order.indexOf('bgm stopped')).toBeLessThan(result.order.indexOf('voice requested'));
+    }
+  });
+}
+
+test('leaving a special result cancels its late artwork and leaves the next screen intact', async ({ page }) => {
+  await celebrationBank(page, 1);
+  let finish!: () => void;
+  const wait = new Promise<void>(resolve => { finish = resolve; });
+  await page.route('**/companion-special-turn.webp', async r => { await wait; await r.continue().catch(() => {}); });
+  await page.goto('/');
+  const turned = page.waitForRequest('**/companion-special-turn.webp');
+  await page.getByRole('button', { name: '全問で開始', exact: true }).click();
+  await reveal(page).click();
+  await candidate(page, 'A').click();
+  await next(page);
+  await turned;
+  await expect(portrait(page)).toBeVisible();
+  await expect(page.locator('canvas.quiz-reward-frame')).toHaveCount(0);
+  await page.getByRole('button', { name: '新しく始める', exact: true }).click();
+  finish();
+  await expect(portrait(page)).toHaveAttribute('data-pose', 'neutral');
+  await expect(page.locator('canvas.quiz-reward-frame')).toHaveCount(0);
+});
