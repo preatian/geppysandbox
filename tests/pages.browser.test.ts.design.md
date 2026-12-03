@@ -2,6 +2,24 @@
 
 配信用ファイルだけでクイズが動くことの検証。
 
+# 依存関係
+
+```mermaid
+flowchart TD
+    rollover["配信切り替えテスト"] --> withRollout
+    withRollout --> fixture["確認処理"]
+```
+
+```mermaid
+flowchart LR
+    fixture["確認処理"] --> prepare
+    fixture --> serve
+    fixture --> pathFor
+    fixture --> releaseOf
+    fixture --> start
+    fixture --> answer
+```
+
 # 設計
 
 [ディレクトリ設計](DESIGN.md) · [配信設計](../docs/ci-cd-design.md)

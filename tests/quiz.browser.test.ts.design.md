@@ -2,6 +2,27 @@
 
 配信されたアプリを利用者がブラウザで操作したときの振る舞い。
 
+# 依存関係
+
+```mermaid
+%%{init: {'flowchart': {'nodeSpacing': 18, 'rankSpacing': 26, 'padding': 8}}}%%
+flowchart LR
+    start --> setRandom
+    start --> clickAtClock
+    multiQuestion --> finish
+    multiQuestion --> next
+    finish --> skip
+    finish --> reveal
+    finish --> choices
+    finish --> candidate
+    solveForScore --> next
+    solveForScore --> portrait
+    solveForScore --> heading
+    solveForScore --> skip
+    solveForScore --> reveal
+    solveForScore --> candidate
+```
+
 # 設計
 
 [ディレクトリ設計](DESIGN.md) · [画面の詳細設計](../src/main.ts.design.md)

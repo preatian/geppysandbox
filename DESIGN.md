@@ -2,6 +2,15 @@
 
 一文字クイズを動かすための要素の分け方。
 
+# 依存関係
+
+```mermaid
+flowchart TD
+    page["index.html"] -->|アプリを読み込む| app["src/"]
+    app -->|画像を参照| images["assets/"]
+    app -->|音源を参照| music["audio/"]
+```
+
 # 構成
 
 対象：[仕様書](docs/quiz-spec.md)。

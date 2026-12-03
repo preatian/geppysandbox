@@ -2,6 +2,13 @@
 
 練習BGMとして配信するオリジナル音源。
 
+# 依存関係
+
+```mermaid
+flowchart LR
+    bgm["practice-bgm.mp3"]
+```
+
 # 構成
 
 [全体設計](../DESIGN.md) · [再生の設計](../src/sound.ts.design.md)

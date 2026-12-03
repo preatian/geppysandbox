@@ -2,6 +2,20 @@
 
 クイズで使う女の子の立ち絵と背景。
 
+# 依存関係
+
+```mermaid
+flowchart LR
+    neutral["companion-neutral.webp"]
+    cheer["companion-cheer.webp"]
+    correct["companion-correct.webp"]
+    wrong["companion-wrong.webp"]
+    happy["companion-happy.webp"]
+    special["companion-special.webp"]
+    sad["companion-sad.webp"]
+    room["companion-room.webp"]
+```
+
 # 構成
 
 [全体設計](../DESIGN.md)

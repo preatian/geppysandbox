@@ -2,6 +2,15 @@
 
 複数の処理を組み合わせたときのクイズの振る舞いの検証。
 
+# 依存関係
+
+```mermaid
+flowchart LR
+    integration["quiz.integration.test.ts"]
+    browser["quiz.browser.test.ts"]
+    pages["pages.browser.test.ts"]
+```
+
 # 構成
 
 [全体設計](../DESIGN.md)

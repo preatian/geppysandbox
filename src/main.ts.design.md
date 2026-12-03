@@ -2,6 +2,26 @@
 
 クイズの状態を画面に反映し、利用者の操作をクイズに渡すこと。
 
+# 依存関係
+
+実線は直接、破線は操作やタイマーを経由する呼び出し。
+
+```mermaid
+flowchart TD
+    mount --> render
+    render --> paragraph
+    render --> button
+    button -.-> dispatch
+    dispatch --> show
+    dispatch --> updateCountdown
+    dispatch --> inRound
+    show --> render
+    show --> updateCountdown
+    show --> inRound
+    updateCountdown --> show
+    updateCountdown -. 次の更新時刻 .-> updateCountdown
+```
+
 # 設計
 
 [ディレクトリ設計](DESIGN.md)
