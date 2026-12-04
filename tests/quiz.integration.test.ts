@@ -22,17 +22,18 @@ test('a shuffled round, two ordered retries, and a fresh full shuffle', () => {
   const originalRound = [bank[1], bank[2], bank[0]];
   assert.deepEqual(state.queue, originalRound);
   for (const how of ['correct', 'timedOut', 'skipped'] as const) state = next(finish(state, how));
-  assert.deepEqual(summarize(state), { correct: 1, total: 3, retryable: 2, verdict: 'fail' });
+  assert.deepEqual(summarize(state), { correct: 1, total: 3, retryable: 2, penalty: 1, score: 0, verdict: 'fail', pointsToSpecial: null });
   state = retry(state);
   assert.deepEqual(state.queue, originalRound.slice(1));
   assert.deepEqual(state.attempts, []);
   for (const how of ['correct', 'skipped'] as const) state = next(finish(state, how));
-  assert.deepEqual(summarize(state), { correct: 1, total: 2, retryable: 1, verdict: null });
+  assert.deepEqual(summarize(state), { correct: 1, total: 2, retryable: 1, penalty: 0, score: 1, verdict: null, pointsToSpecial: null });
   state = retry(state);
   assert.deepEqual(state.queue, originalRound.slice(2));
   state = start(bank, 'all', () => 0.99);
   assert.deepEqual(state.queue, bank);
   assert.deepEqual(state.attempts, []);
+  assert.deepEqual(summarize(state), { correct: 0, total: 3, retryable: 0, penalty: 0, score: 0, verdict: null, pointsToSpecial: null });
 });
 
 test('registered bank meets its structure and each question is presented once with its source', () => {

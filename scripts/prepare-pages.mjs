@@ -13,6 +13,7 @@ if (!origin.pathname.endsWith('/') || origin.search || origin.hash || origin.use
 const names = ['main.js', 'questions.js', 'quiz.js'];
 const companions = ['neutral', 'cheer', 'happy', 'sad'].map(pose => `companion-${pose}.webp`);
 const webp = /^image\/webp\b/i;
+const mp3 = /^audio\/(?:mpeg|mp3)(?:\s*;|$)/i;
 const javascript = /^(?:text|application)\/(?:java|ecma)script\b/i;
 const importsSound = /^\s*import\s+(?:[^;'"\r\n]+?\s+from\s+)?(['"])\.\/sound\.js\1\s*;?\s*$/m;
 
@@ -25,6 +26,21 @@ async function loadSet(read) {
     entries.push(...await Promise.all(companions.map(async name => [name, await read(name)])));
   }
   if (main.includes('./companion-room.webp')) entries.push(['companion-room.webp', await read('companion-room.webp')]);
+  for (const name of ['companion-correct.webp', 'companion-wrong.webp', 'companion-special.webp']) {
+    if (main.includes(`./${name}`)) entries.push([name, await read(name)]);
+  }
+  const sound = entries.find(([name]) => name === 'sound.js')?.[1];
+  if (sound?.toString('utf8').includes('./practice-bgm.mp3')) {
+    entries.push(['practice-bgm.mp3', await read('practice-bgm.mp3')]);
+  }
+  if (/^\s*import\s+[^;'"]+\s+from\s+['"]\.\/special-reward\.js['"]\s*;?\s*$/m.test(main)) {
+    const name = 'special-reward.js';
+    const reward = await read(name);
+    entries.push([name, reward]);
+    for (const asset of ['companion-special-turn.webp', 'special-pass-voice.mp3']) {
+      if (reward.toString('utf8').includes(`./${asset}`)) entries.push([asset, await read(asset)]);
+    }
+  }
   return entries;
 }
 const legacy = 'dist/src';
@@ -79,7 +95,7 @@ if (oldActive === legacy ? html.includes(marker) : oldMarkers.length !== 1) {
 const oldPrevious = oldMarkers[0]?.[1];
 if (oldActive === `releases/${oldPrevious}`) throw new Error('Previous release matches the active release');
 const retained = oldActive === active ? (oldPrevious === 'legacy' ? legacy : `releases/${oldPrevious}`) : oldActive;
-const oldFiles = await loadSet(name => publishedFile(`${retained}/${name}`, name.endsWith('.webp') ? webp : javascript));
+const oldFiles = await loadSet(name => publishedFile(`${retained}/${name}`, name.endsWith('.webp') ? webp : name.endsWith('.mp3') ? mp3 : javascript));
 if (retained !== legacy && retained !== `releases/${identify(oldFiles)}`) throw new Error('Retained release digest does not match');
 const retainedId = retained === legacy ? 'legacy' : retained.slice('releases/'.length);
 

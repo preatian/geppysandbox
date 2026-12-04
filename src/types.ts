@@ -48,5 +48,8 @@ export interface Summary {
   correct: number;
   total: number;
   retryable: number;
+  penalty: number;
+  score: number;
   verdict: 'pass' | 'fail' | null;
+  pointsToSpecial: number | null;
 }

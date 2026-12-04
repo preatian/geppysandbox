@@ -45,7 +45,7 @@ jobs:
           published="https://preatian.github.io/geppysandbox/"
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             old=$(mktemp -d)
-            cp --parents index.html dist/src/{main,questions,quiz,sound}.js dist/src/companion-*.webp "$old"
+            cp --parents index.html dist/src/{main,questions,quiz,sound,special-reward}.js dist/src/companion-*.webp dist/src/{practice-bgm,special-pass-voice}.mp3 "$old"
             python3 -m http.server 4175 --bind 127.0.0.1 --directory "$old" &
             server=$!
             trap 'kill "$server"' EXIT

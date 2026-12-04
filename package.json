@@ -2,7 +2,7 @@
   "name": "exam-character-quiz",
   "version": "1.0.0",
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/copy-companions.mjs",
+    "build": "tsc -p tsconfig.json && node scripts/copy-companions.mjs && node scripts/copy-audio.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:unit-integration": "node --test dist/src/quiz.test.js dist/tests/quiz.integration.test.js",
     "test:browser": "playwright test",

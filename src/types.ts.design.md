@@ -35,7 +35,7 @@
 
 ## `Outcome`
 
-一問の結果。`'correct'` は全ての文字が正解、`'wrong'` は誤った文字の選択または時間切れ、`'skipped'` は「わからない」を選んだ未回答を表す。
+一問の結果。`'correct'` は全ての文字が正解、`'wrong'` は誤った文字の選択または時間切れ、`'skipped'` は候補表示前に「わからない」を選んだ未回答を表す。
 
 ## `Attempt`
 
@@ -86,4 +86,7 @@
 - `correct`（`number`）：確定済みの正解数。
 - `total`（`number`）：現在の回の総出題数。まだ出していない問題を含む。
 - `retryable`（`number`）：確定済みの不正解・未回答数。
+- `penalty`（`number`）：誤答と時間切れに付いたペナルティの合計。
+- `score`（`number`）：`correct - penalty`。負の値も取り得る。
 - `verdict`（`'pass' | 'fail' | null`）：合格・不合格。通常の練習で1問以上を終えた集計以外は `null`。
+- `pointsToSpecial`（`number | null`）：特別演出までに必要な追加得点。`0` は達成、正の数はあと何点かを示す。合格以外は `null`。
