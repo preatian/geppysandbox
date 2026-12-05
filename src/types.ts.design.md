@@ -28,7 +28,7 @@
 - `prompt`（`string`）：出題画面に示す問題文の全文。
 - `answer`（`string`）：結果画面に表示する正答の表記。
 - `reading`（`string`）：結果画面に表示する正答の読み。
-- `input`（`string`）：文字選択で入力する正答。空にせず、ひらがな、カタカナ（`ー` を含む）、半角英大文字、半角英小文字、半角数字だけを使う。`answer` や `reading` と同じでなくてよい。
+- `input`（`string`）：文字選択で入力する正答。空にせず、正規化後の各文字は[仕様で定めた文字候補](../docs/quiz-spec.md#文字候補)に含まれるものに限る。`answer` や `reading` と同じでなくてよい。
 - `hint`（`string | null`）：出題時の入力表記のヒント。不要なら `null`。
 - `explanation`（`string`）：結果画面に表示する、独自に書いた解説。
 - `source`（`Source`）：原問の出典。
