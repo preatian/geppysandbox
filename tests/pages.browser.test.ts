@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,6 +16,8 @@ const room = 'companion-room.webp';
 const special = 'companion-special.webp';
 const reactionFiles = ['companion-correct.webp', 'companion-wrong.webp'];
 const audio = 'practice-bgm.mp3';
+const focusMusicSha = '91438e767eb381a3f9e815d16e0e838a2518847b3995f0af9ce82a66113d5a5a';
+const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const rewardFiles = ['special-reward.js', 'companion-special-turn.webp', 'special-pass-voice.mp3'];
 const runtimeFiles = [...newModules, ...companionFiles, room, ...reactionFiles, special, audio, ...rewardFiles];
 type Build = '旧版' | '新版' | '次版';
@@ -103,7 +106,7 @@ async function withRollout<T>(check: (fixture: {
   serve: (site: string, htmlFrom?: string) => void;
   reads: Map<string, number>;
   fault: (name: 'missing' | 'corrupt', module?: 'questions.js' | 'sound.js' | 'companion-cheer.webp' | 'companion-room.webp' | 'practice-bgm.mp3') => void;
-}) => Promise<T>, audioContentType = 'audio/mpeg'): Promise<T> {
+}) => Promise<T>, audioContentType = 'audio/mpeg', previousMusic?: Buffer): Promise<T> {
   const root = await mkdtemp(join(tmpdir(), 'quiz-pages-'));
   const index = await readFile('index.html', 'utf8');
   const main = await readFile('dist/src/main.js', 'utf8');
@@ -122,7 +125,8 @@ async function withRollout<T>(check: (fixture: {
         .replace(/\.\/companion-(correct|wrong|special)\.webp/g, './companion-cheer.webp');
     } else {
       await writeFile(join(dir, 'dist/src/sound.js'), sound);
-      await writeFile(join(dir, 'dist/src', audio), await readFile(join('dist/src', audio)));
+      const music = label === '新版' && previousMusic ? previousMusic : await readFile(join('dist/src', audio));
+      await writeFile(join(dir, 'dist/src', audio), music);
       await Promise.all(rewardFiles.map(async name => writeFile(join(dir, 'dist/src', name), await readFile(join('dist/src', name)))));
     }
     await writeFile(join(dir, 'dist/src/main.js'), entry);
@@ -341,7 +345,8 @@ test('the published music comes from the current release and decodes in the brow
     } finally { await ctx.close(); }
   }, response.url());
   expect(media.channels).toBe(2);
-  expect(media.duration).toBeCloseTo(36.923, 2);
+  expect(media.duration).toBeCloseTo(50.526, 2);
+  expect(sha256(await response.body())).toBe(focusMusicSha);
 });
 
 function releaseOf(html: string): string {
@@ -349,8 +354,17 @@ function releaseOf(html: string): string {
 }
 
 for (const mediaType of ['audio/mpeg', 'audio/mp3'] as const) {
-  test(`release rollover preserves the old music served as ${mediaType}`, async ({ page }) => {
+  test(`release rollover keeps different recent soundtracks separate with ${mediaType}`, async ({ page }) => {
     test.skip(Boolean(process.env.PAGES_URL), 'Requires a controlled release switch.');
+    const focusMusic = await readFile(join('dist/src', audio));
+    const previousMusicPath = process.env.QUIZ_TEST_PREVIOUS_BGM;
+    // Use a different valid MP3 in CI; release verification can supply the exact retired track.
+    const previousMusic = await readFile(previousMusicPath ?? join('dist/src', 'special-pass-voice.mp3'));
+    expect(sha256(focusMusic)).toBe(focusMusicSha);
+    if (previousMusicPath) {
+      expect(sha256(previousMusic)).toBe('8eafdc0705d72b00d83721b26f38776a11ce725e0c5d6a19e0f498275eb68a22');
+    }
+    expect(sha256(previousMusic)).not.toBe(focusMusicSha);
     await withRollout(async ({ url, prepare, serve, reads }) => {
       const old = await prepare('旧版', 'pre-audio');
       serve(old);
@@ -366,8 +380,16 @@ for (const mediaType of ['audio/mpeg', 'audio/mp3'] as const) {
       serve(withMusic);
       const successor = await prepare('次版', 'successor-with-music');
       expect(await readFile(join(successor, 'index.html'), 'utf8')).toContain(`content="${withMusicId}"`);
-      expect(await readFile(join(successor, pathFor(withMusicId), audio)))
-        .toEqual(await readFile(join(withMusic, pathFor(withMusicId), audio)));
+      const successorId = releaseOf(await readFile(join(successor, 'index.html'), 'utf8'));
+      expect(successorId).not.toBe(withMusicId);
+      expect(sha256(await readFile(join(successor, pathFor(withMusicId), audio)))).toBe(sha256(previousMusic));
+      expect(sha256(await readFile(join(successor, pathFor(successorId), audio)))).toBe(focusMusicSha);
+      serve(successor);
+      const fresh = page.waitForResponse(res => res.url().endsWith('/' + audio));
+      await start(page, url, '次版');
+      const latest = await fresh;
+      expect(new URL(latest.url()).pathname).toBe('/geppysandbox/' + pathFor(successorId) + '/' + audio);
+      expect(sha256(await latest.body())).toBe(focusMusicSha);
       serve(successor, withMusic);
       reads.clear();
       const request = page.waitForResponse(res => res.url().endsWith('/' + audio));
@@ -382,9 +404,12 @@ for (const mediaType of ['audio/mpeg', 'audio/mp3'] as const) {
           return (await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer())).duration;
         } finally { await ctx.close(); }
       }, response.url());
-      expect(decoded).toBeCloseTo(36.923, 2);
+      expect(new URL(response.url()).pathname).toBe('/geppysandbox/' + pathFor(withMusicId) + '/' + audio);
+      expect(sha256(await response.body())).toBe(sha256(previousMusic));
+      if (previousMusicPath) expect(decoded).toBeCloseTo(36.923, 2);
+      else expect(decoded).toBeGreaterThan(0);
       await answer(page, '新版');
-    }, mediaType);
+    }, mediaType, previousMusic);
   });
 }
 
