@@ -39,7 +39,9 @@
     .controls, .slots { display: flex; flex-wrap: wrap; margin-block: 1rem; }
     .controls { gap: 8px; }
     .slots { gap: .45rem; }
+    button[data-mode][aria-pressed="true"] { background: #d5ecf3; border: 2px solid #375b66; font-weight: bold; }
     .slots span { display: grid; place-items: center; border: 1px solid #5e7880; border-radius: .25rem; width: 1.75rem; height: 1.9rem; }
+    .slots span[data-fixed="true"] { border-style: dashed; background: #edf2f3; }
     [role=status] { max-width: 42rem; margin: .5rem auto; }
     @media (max-width: 600px) {
       body, main { padding-inline: 4vw; }

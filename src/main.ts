@@ -1,8 +1,8 @@
-import { questions } from './questions.js';
+import { banks, learningModes, modeLabels } from './question-banks.js';
 import * as rules from './quiz.js';
 import { createQuizSound, type QuizSound } from './sound.js';
 import { startSpecialReward, type SpecialReward } from './special-reward.js';
-import type { Question, QuizState, RoundLength } from './types.js';
+import type { LearningMode, QuestionBanks, QuestionSource, QuizState, RoundLength } from './types.js';
 
 const letterTimeMs = 5000;
 
@@ -15,18 +15,19 @@ const fireworksSvg = `<svg xmlns="http://www.w3.org/2000/svg" class="quiz-firewo
   <g fill="#8d62cb"><circle cx="17" cy="29" r="3"/><circle cx="79" cy="42" r="3"/><circle cx="171" cy="49" r="3"/><circle cx="220" cy="48" r="3"/><circle cx="184" cy="83" r="3"/></g>
 </svg>`;
 
-type View = { phase: 'intro'; bankSize: number } | QuizState;
+type View = { phase: 'intro'; bankSize: number; token: symbol } | QuizState;
 type Action =
-  | { type: 'start'; length: RoundLength }
+  | { type: 'start'; length: RoundLength; token: symbol }
+  | { type: 'selectMode'; mode: LearningMode; token: symbol }
   | { type: 'next' | 'retry' | 'newRound' | 'toggleSound' }
   | { type: 'choose'; char: string; token: symbol }
   | { type: 'reveal' | 'skip'; token: symbol };
 
 export type QuizActions = Pick<typeof rules, 'start' | 'reveal' | 'choose' | 'timeout' | 'skip' | 'next' | 'retry' | 'summarize'>;
 
-export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Question[], quiz: QuizActions = rules, sound: QuizSound = createQuizSound()): void {
-  const intro: View = { phase: 'intro', bankSize: bank.length };
-  let view: View = intro;
+export function mount(root: HTMLElement, status: HTMLElement, banks: QuestionBanks, quiz: QuizActions = rules, sound: QuizSound = createQuizSound()): void {
+  let learningMode: LearningMode = 'fe';
+  let view: View = { phase: 'intro', bankSize: banks.fe.length, token: Symbol() };
   let soundEnabled = true;
   let specialReward: SpecialReward | undefined;
   const inRound = (phase: View['phase']) => phase !== 'intro' && phase !== 'summary';
@@ -82,6 +83,17 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
       if (!soundEnabled || inRound(view.phase)) sound.setMusic(soundEnabled);
       return;
     }
+    if (action.type === 'selectMode' || action.type === 'start') {
+      if (view.phase !== 'intro' || action.token !== view.token) return;
+      if (action.type === 'selectMode') {
+        if (action.mode === learningMode || !learningModes.includes(action.mode)) return;
+        learningMode = action.mode;
+        show({ phase: 'intro', bankSize: banks[learningMode].length, token: Symbol() });
+      } else if (view.bankSize > 0 && (action.length === 'all' || (action.length === 10 || action.length === 30) && action.length <= view.bankSize)) {
+        show(quiz.start(banks[learningMode], action.length));
+      }
+      return;
+    }
     if (action.type === 'skip' && view.phase !== 'thinking') return;
     if ('token' in action) {
       if ((view.phase !== 'thinking' && view.phase !== 'question') || view.token !== action.token) return;
@@ -91,12 +103,9 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
       }
     }
     let nextView: View;
-    if (view.phase === 'intro') {
-      if (action.type !== 'start') return;
-      nextView = quiz.start(bank, action.length);
-    } else {
+    if (view.phase === 'intro') return;
+    else {
       switch (action.type) {
-        case 'start': return;
         case 'reveal': nextView = quiz.reveal(view, action.token); break;
         case 'choose': nextView = quiz.choose(view, action.char, action.token); break;
         case 'skip': nextView = quiz.skip(view, action.token); break;
@@ -104,7 +113,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         case 'retry': nextView = quiz.retry(view); break;
         case 'newRound':
           if (view.phase !== 'summary') return;
-          nextView = intro;
+          nextView = { phase: 'intro', bankSize: banks[learningMode].length, token: Symbol() };
           break;
       }
     }
@@ -141,28 +150,87 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
       return el;
     };
 
+    let selectedModeButton: HTMLButtonElement | undefined;
     let firstCandidate: HTMLButtonElement | undefined;
+    function renderSlots(position: number) {
+      if (view.phase !== 'thinking' && view.phase !== 'question') return;
+      const slots = document.createElement('div');
+      slots.className = 'slots';
+      slots.setAttribute('aria-label', '解答欄');
+      for (const value of rules.answerSlots(view.question, position)) {
+        const slot = document.createElement('span');
+        slot.textContent = value.text;
+        if (value.fixed) {
+          slot.dataset.fixed = 'true';
+          if (value.text === ' ') slot.setAttribute('aria-label', '空白');
+        }
+        slots.append(slot);
+      }
+      body.append(slots);
+    }
+    function appendCitation(source: QuestionSource) {
+      const link = (target: ParentNode, label: string, url: string) => {
+        const a = document.createElement('a');
+        try {
+          if (url.startsWith('https://') && new URL(url).protocol === 'https:') a.href = url;
+        } catch { /* invalid source URL stays plain text */ }
+        a.textContent = label;
+        target.append(a);
+      };
+      if (!('kind' in source)) {
+        const citation = paragraph('出典：' + [source.year, source.period, source.exam, source.section, '問' + source.number].filter(Boolean).join(' ') + ' ');
+        link(citation, '元資料', source.url);
+        if (source.adapted) citation.append('（加工）');
+        return;
+      }
+      const citation = paragraph('出典：' + (source.kind === 'original' ? '独自問題' : '公式過去問') + ' OSS-DB Silver ' + source.topic +
+        (source.version ? ' PostgreSQL ' + source.version : '') + ' ');
+      if (source.kind === 'past') {
+        citation.append(source.year + ' ' + source.exam + ' 問' + source.number + ' ');
+        link(citation, '原問', source.pastUrl);
+        if (source.adapted) citation.append('（加工）');
+        citation.append(' ');
+      }
+      link(citation, '根拠資料', source.url);
+      if (source.sampleUrl) {
+        citation.append(' ');
+        link(citation, '参考例題', source.sampleUrl);
+      }
+    }
     let progress = '';
     switch (view.phase) {
       case 'intro': {
-        heading.textContent = bank[0]?.source.exam ?? '基本情報技術者試験';
-        paragraph('過去問の答えを一文字ずつ選びます。「わかった」を押すと文字候補が出ます。一文字につき5秒で、誤答や時間切れは不正解になります。');
+        heading.textContent = learningMode === 'fe' ? '基本情報技術者試験' : modeLabels[learningMode];
+        const modes = document.createElement('div');
+        modes.className = 'controls';
+        for (const mode of learningModes) {
+          const el = button(modeLabels[mode], { type: 'selectMode', mode, token: view.token }, modes);
+          el.dataset.mode = mode;
+          el.setAttribute('aria-pressed', String(mode === learningMode));
+          if (mode === learningMode) selectedModeButton = el;
+        }
+        body.append(modes);
+        paragraph('収録問題：' + view.bankSize + '問');
+        if (view.bankSize === 0) paragraph('収録問題がありません');
+        paragraph((learningMode === 'fe' ? '過去問' : '問題') + 'の答えを一文字ずつ選びます。「わかった」を押すと文字候補が出ます。一文字につき5秒で、誤答や時間切れは不正解になります。');
         paragraph('60%以上で合格・90%以上で特別演出');
         const controls = document.createElement('div');
         controls.className = 'controls';
         for (const length of [10, 30] as const) {
-          if (length <= view.bankSize) button(length + '問で開始', { type: 'start', length }, controls);
+          if (length <= view.bankSize) button(length + '問で開始', { type: 'start', length, token: view.token }, controls);
         }
-        button('全問で開始', { type: 'start', length: 'all' }, controls);
+        if (view.bankSize > 0) button('全問で開始', { type: 'start', length: 'all', token: view.token }, controls);
         body.append(controls);
         break;
       }
       case 'thinking':
       case 'question': {
         heading.textContent = '問題 ' + (view.index + 1) + ' / ' + view.queue.length;
+        paragraph(modeLabels[learningMode]).className = 'learning-mode';
         paragraph(view.question.prompt).className = 'prompt';
         if (view.question.hint !== null) paragraph(view.question.hint);
         if (view.phase === 'thinking') {
+          if (view.question.inputPattern !== undefined) renderSlots(0);
           const controls = document.createElement('div');
           controls.className = 'controls';
           button('わかった', { type: 'reveal', token: view.token }, controls);
@@ -171,15 +239,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
           break;
         }
         const chars = rules.splitAnswer(view.question.input);
-        const slots = document.createElement('div');
-        slots.className = 'slots';
-        slots.setAttribute('aria-label', '解答欄');
-        chars.forEach((ch, i) => {
-          const slot = document.createElement('span');
-          slot.textContent = i < view.position ? ch : '＿';
-          slots.append(slot);
-        });
-        body.append(slots);
+        renderSlots(view.position);
         paragraph('残り5秒').className = 'countdown';
         const controls = document.createElement('div');
         controls.className = 'controls';
@@ -200,12 +260,8 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         const { answer, reading, explanation, source } = view.question;
         paragraph('正答：' + answer + '（' + reading + '）');
         paragraph(explanation);
-        const citation = paragraph('出典：' + [source.year, source.period, source.exam, source.section, '問' + source.number].filter(Boolean).join(' ') + ' ');
-        const link = document.createElement('a');
-        if (source.url.startsWith('https://')) link.href = source.url;
-        link.textContent = '元資料';
-        citation.append(link);
-        if (source.adapted) citation.append('（加工）');
+        appendCitation(source);
+        paragraph(modeLabels[learningMode]).className = 'learning-mode';
         button('次へ', { type: 'next' });
         break;
       }
@@ -215,6 +271,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
         paragraph('正解 ' + score.correct + ' / ' + score.total + ' 問');
         paragraph('ペナルティ ' + score.penalty + ' 点');
         paragraph('得点 ' + score.score + ' 点');
+        paragraph(modeLabels[learningMode]).className = 'learning-mode';
         pose = 'neutral';
         if (score.verdict !== null) {
           const passed = score.verdict === 'pass';
@@ -262,6 +319,7 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
     soundButton.setAttribute('aria-pressed', String(soundEnabled));
     root.replaceChildren(body);
     if (firstCandidate) firstCandidate.focus();
+    else if (previous?.phase === 'intro' && view.phase === 'intro') selectedModeButton?.focus();
     else if (previous?.phase !== view.phase) heading.focus();
     if (status.textContent !== progress) status.textContent = progress;
   }
@@ -270,5 +328,5 @@ export function mount(root: HTMLElement, status: HTMLElement, bank: readonly Que
 if (typeof document !== 'undefined') {
   const root = document.getElementById('app');
   const status = document.getElementById('progress');
-  if (root && status) mount(root, status, questions);
+  if (root && status) mount(root, status, banks);
 }

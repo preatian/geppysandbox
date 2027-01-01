@@ -8,7 +8,18 @@ export interface Source {
   adapted: boolean;
 }
 
-export interface Question {
+export type LearningMode = 'fe' | 'oss-db-basic' | 'oss-db-practical';
+export type OssDbTopic = 'S1.1' | 'S1.2' | 'S2.1' | 'S2.2' | 'S2.3' | 'S2.4' | 'S2.5' | 'S3.1' | 'S3.2' | 'S3.3';
+type OssDbEvidence = { topic: OssDbTopic; url: string; version?: string; sampleUrl?: string };
+export type OssDbSource = OssDbEvidence & (
+  | { kind: 'original' }
+  | { kind: 'past'; exam: string; year: string; number: number; pastUrl: string; permissionUrl: string; adapted: boolean }
+);
+export type QuestionSource = Source | OssDbSource;
+export type QuestionBanks = Readonly<Record<LearningMode, readonly Question[]>>;
+export interface AnswerSlot { text: string; fixed: boolean }
+
+export interface Question<S extends QuestionSource = QuestionSource> {
   id: string;
   prompt: string;
   answer: string;
@@ -16,7 +27,8 @@ export interface Question {
   input: string;
   hint: string | null;
   explanation: string;
-  source: Source;
+  source: S;
+  inputPattern?: string;
 }
 
 export type Outcome = 'correct' | 'wrong' | 'skipped';

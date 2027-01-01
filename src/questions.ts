@@ -4,7 +4,7 @@ const booklet = 'https://www.ipa.go.jp/shiken/mondai-kaiotu/sg_fe/koukai/rcu1hd0
 
 const source = { year: '令和8年度', exam: '基本情報技術者試験', section: '科目A', adapted: true } satisfies Omit<Source, 'number' | 'url'>;
 
-export const questions: readonly Question[] = [
+export const questions: readonly Question<Source>[] = [
   {
     id: 'fe-2026-a-2',
     prompt: '基準となる値を一つ選び、配列をその値より小さい側と大きい側に振り分ける。分けた部分にも同じ処理を繰り返して整列するアルゴリズムを何というか。',

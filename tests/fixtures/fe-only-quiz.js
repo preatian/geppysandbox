@@ -1,0 +1,100 @@
+const pools = [
+    'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんぁぃぅぇぉっゃゅょがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽゔゐゑゝゞ',
+    'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヰヱヲンァィゥェォッャュョガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポヴヵヶヮーヽヾ',
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+    'abcdefghijklmnopqrstuvwxyz',
+    '0123456789',
+];
+export function splitAnswer(input) {
+    return Array.from(input.normalize('NFC'));
+}
+export function makeCandidates(correct, random = Math.random) {
+    const matching = Array.from(correct).length === 1
+        ? pools.find((pool) => pool.includes(correct))
+        : undefined;
+    if (!matching)
+        throw new RangeError('Unsupported answer character: ' + correct);
+    const remaining = Array.from(matching).filter((ch) => ch !== correct);
+    const choices = [correct];
+    for (let i = 0; i < 3; i++) {
+        const j = Math.floor(random() * remaining.length);
+        choices.push(remaining.splice(j, 1)[0]);
+    }
+    for (let i = choices.length - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        [choices[i], choices[j]] = [choices[j], choices[i]];
+    }
+    return choices;
+}
+function openQuestion(session) {
+    return { ...session, phase: 'thinking', question: session.queue[session.index], token: Symbol() };
+}
+function finishQuestion(state, outcome, timedOut = false) {
+    const { mode, queue, index, attempts, question } = state;
+    return { mode, queue, index, attempts: [...attempts, { questionId: question.id, outcome }], phase: 'result', question, outcome, timedOut };
+}
+function shuffleQuestions(bank, random) {
+    const queue = [...bank];
+    for (let i = queue.length - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        [queue[i], queue[j]] = [queue[j], queue[i]];
+    }
+    return queue;
+}
+export function start(bank, length, random = Math.random) {
+    if (length !== 'all' && length > bank.length)
+        throw new RangeError('Round length exceeds the question bank');
+    const shuffled = shuffleQuestions(bank, random);
+    const queue = length === 'all' ? shuffled : shuffled.slice(0, length);
+    const session = { mode: 'practice', queue, index: 0, attempts: [] };
+    return queue.length ? openQuestion(session) : { ...session, phase: 'summary' };
+}
+export function reveal(state, token, random = Math.random) {
+    if (state.phase !== 'thinking' || state.token !== token)
+        return state;
+    const candidates = makeCandidates(splitAnswer(state.question.input)[0], random);
+    return { ...state, phase: 'question', position: 0, candidates, token: Symbol() };
+}
+export function choose(state, char, token, random = Math.random) {
+    if (state.phase !== 'question' || state.token !== token || !state.candidates.includes(char))
+        return state;
+    const answer = splitAnswer(state.question.input);
+    if (char !== answer[state.position])
+        return finishQuestion(state, 'wrong');
+    const position = state.position + 1;
+    if (position === answer.length)
+        return finishQuestion(state, 'correct');
+    return { ...state, position, candidates: makeCandidates(answer[position], random), token: Symbol() };
+}
+export function timeout(state, token) {
+    return state.phase === 'question' && state.token === token ? finishQuestion(state, 'wrong', true) : state;
+}
+export function skip(state, token) {
+    return state.phase === 'thinking' && state.token === token
+        ? finishQuestion(state, 'skipped') : state;
+}
+export function next(state) {
+    if (state.phase !== 'result')
+        return state;
+    const { mode, queue, index, attempts } = state;
+    const session = { mode, queue, index: index + 1, attempts };
+    return session.index < queue.length ? openQuestion(session) : { ...session, phase: 'summary' };
+}
+export function retry(state) {
+    if (state.phase !== 'summary')
+        return state;
+    const retryable = new Set(state.attempts.filter((attempt) => attempt.outcome !== 'correct').map((attempt) => attempt.questionId));
+    const queue = state.queue.filter((question) => retryable.has(question.id));
+    return queue.length ? openQuestion({ mode: 'retry', queue, index: 0, attempts: [] }) : state;
+}
+export function summarize(state) {
+    const correct = state.attempts.filter((attempt) => attempt.outcome === 'correct').length;
+    const total = state.queue.length;
+    const penalty = state.attempts.filter((attempt) => attempt.outcome === 'wrong').length;
+    const score = correct - penalty;
+    const verdict = state.phase === 'summary' && state.mode === 'practice' && total > 0
+        ? score * 5 >= total * 3 ? 'pass' : 'fail'
+        : null;
+    const pointsToSpecial = verdict === 'pass' ? Math.max(0, Math.ceil(total * 9 / 10) - score) : null;
+    return { correct, total, retryable: state.attempts.length - correct, penalty, score, verdict, pointsToSpecial };
+}

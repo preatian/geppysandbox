@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { questions } from '../src/questions.js';
-import { choose, makeCandidates, next, retry, reveal, skip, splitAnswer, start, summarize, timeout } from '../src/quiz.js';
+import { answerSlots, choose, makeCandidates, next, retry, reveal, skip, splitAnswer, start, summarize, timeout } from '../src/quiz.js';
 import type { QuizState } from '../src/types.js';
 
 const random = () => 0.25;
@@ -80,4 +80,72 @@ test('registered bank meets its structure and each question is presented once wi
   assert.equal(state.phase, 'summary');
   assert.equal(shown.length, questions.length);
   assert.deepEqual(new Set(shown), new Set(byId.keys()));
+});
+
+import { createHash } from 'node:crypto';
+import { banks, learningModes, modeLabels } from '../src/question-banks.js';
+
+test('all three banks are independent, valid, complete and answerable', () => {
+  assert.equal(banks.fe, questions);
+  assert.equal(questions.length, 580);
+  assert.equal(createHash('sha256').update(JSON.stringify(questions)).digest('hex'), 'f8bae7e44c6a2343bbdbd89f28c46674cdf3a5bf8d2a9a0615f9b8bbd24fc90c');
+  assert.deepEqual(learningModes, ['fe','oss-db-basic','oss-db-practical']);
+  assert.deepEqual(learningModes.map(m => modeLabels[m]), ['基本情報技術者','OSS-DB Silver 基礎編','OSS-DB Silver 実践編']);
+  const ids = new Set<string>();
+  for (const mode of learningModes) {
+    const bank = banks[mode];
+    assert.ok(bank.length >= 30);
+    assert.equal(new Set(bank.map(q=>q.prompt)).size,bank.length);
+    if (mode !== 'fe') {
+      assert.deepEqual(new Set(bank.map(q=>'topic' in q.source ? q.source.topic : '')),new Set(['S1.1','S1.2','S2.1','S2.2','S2.3','S2.4','S2.5','S3.1','S3.2','S3.3']));
+    }
+    for (const q of bank) {
+      assert.ok(!ids.has(q.id),q.id); ids.add(q.id);
+      assert.ok([q.id,q.prompt,q.answer,q.input,q.reading,q.explanation].every(v=>v.trim()),q.id);
+      if (mode !== 'fe') {
+        assert.ok(q.id.startsWith(mode+'-'),q.id);
+        assert.ok('kind' in q.source,q.id);
+        assert.ok(q.source.kind === 'original' || q.source.kind === 'past',q.id);
+        assert.equal(new URL(q.source.url).protocol,'https:',q.id);
+        if (q.source.version) assert.ok(q.prompt.includes(q.source.version),q.id);
+        if (q.source.kind === 'past') {
+          assert.ok(q.source.exam && q.source.year && q.source.number>0,q.id);
+          assert.equal(new URL(q.source.pastUrl).protocol,'https:');
+          assert.equal(new URL(q.source.permissionUrl).protocol,'https:');
+        }
+      }
+      for (const ch of splitAnswer(q.input)) assert.ok(makeCandidates(ch,random).includes(ch),q.id);
+      if (q.inputPattern) assert.equal(answerSlots(q,splitAnswer(q.input).length).map(s=>s.text).join(''),q.answer,q.id);
+    }
+    for (const n of [10,30,'all'] as const) {
+      let state = start(bank,n,random);
+      const len = n==='all'? bank.length:n;
+      assert.equal(state.queue.length,len);
+      assert.equal(new Set(state.queue.map(q=>q.id)).size,len);
+      assert.ok(state.queue.every(q=>bank.includes(q)));
+      for (let i=0;i<len;i++) {
+        if (i===1) {
+          assert.equal(state.phase,'thinking');
+          const selected = reveal(state,state.token,random);
+          assert.equal(selected.phase,'question');
+          const wrong = selected.candidates.find(c=>c!==splitAnswer(selected.question.input)[0])!;
+          state = next(choose(selected,wrong,selected.token,random));
+        } else state=next(finish(state,i===2?'timedOut':i===3?'skipped':'correct'));
+      }
+      assert.equal(state.phase,'summary');
+      assert.deepEqual(summarize(state),{correct:len-3,total:len,retryable:3,penalty:2,score:len-5,verdict:len-5>=len*0.6?'pass':'fail',pointsToSpecial:len-5>=len*0.6?Math.max(0,Math.ceil(len*0.9)-(len-5)):null});
+      const retries=state.queue.slice(1,4);
+      state=retry(state);
+      assert.deepEqual(state.queue,retries);
+      assert.deepEqual(state.attempts,[]);
+    }
+    let all=start(bank,'all',random);
+    for (let i=0;i<bank.length;i++) {
+      all=finish(all,'correct');
+      assert.equal(all.phase,'result');
+      assert.equal(all.outcome,'correct');
+      all=next(all);
+    }
+    assert.equal(summarize(all).correct,bank.length);
+  }
 });

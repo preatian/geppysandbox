@@ -49,12 +49,12 @@ test('screen module starts, forwards current tokens, and preserves the current r
     const buttonsFor = [9, 10, 29, 30].map((count) => {
       const host = document.createElement('main');
       document.body.append(host);
-      mount(host, status, count === 30 ? bank : bank.slice(0, count), quiz);
-      const labels = Array.from(host.querySelectorAll('.controls button'), (button) => button.textContent);
+      mount(host, status, { fe: count === 30 ? bank : bank.slice(0, count), 'oss-db-basic': [], 'oss-db-practical': [] }, quiz);
+      const labels = Array.from(host.querySelectorAll('.controls button:not([data-mode])'), (button) => button.textContent);
       host.remove();
       return labels;
     });
-    mount(root, status, bank, quiz);
+    mount(root, status, { fe: bank, 'oss-db-basic': [], 'oss-db-practical': [] }, quiz);
     const findButton = (label: string) => Array.from(root.querySelectorAll('button')).find((b) => b.textContent === label)!;
     const intro = root.querySelector('h1')?.textContent;
     const readPortrait = () => Array.from(root.querySelectorAll<HTMLImageElement>('img.quiz-companion'), img =>
@@ -89,7 +89,7 @@ test('screen module starts, forwards current tokens, and preserves the current r
     };
   });
   expect(result).toEqual({
-    intro: 'テスト用試験',
+    intro: '基本情報技術者試験',
     poses: ['neutral', 'cheer', 'cheer', 'correct'].map(pose => [[`companion-${pose}.webp`, '', -1, true, -1]]),
     buttonsFor: [['全問で開始'], ['10問で開始', '全問で開始'], ['10問で開始', '全問で開始'], ['10問で開始', '30問で開始', '全問で開始']],
     startedWithBank: true, prompt: 'テスト用問題', firstFocus: true,
@@ -125,7 +125,7 @@ for (const elapsed of [4999, 5000, 5001]) {
       } });
       const operations: string[] = [];
       const cues: string[] = [];
-      mount(root, status, [q], {
+      mount(root, status, { fe: [q], 'oss-db-basic': [], 'oss-db-practical': [] }, {
         ...rules,
         choose(state, char, token) { operations.push('choose'); return rules.choose(state, char, token); },
         skip(state, token) { operations.push('skip'); return rules.skip(state, token); },
@@ -192,7 +192,7 @@ test('accepted transitions control music and cues, and muting preserves the time
     Object.defineProperty(window, 'setTimeout', { value: (fn: () => void) => { tick = fn; return 1; } });
     Object.defineProperty(window, 'clearTimeout', { value: () => {} });
     const events: (string | boolean)[] = [];
-    mount(root, status, [q, { ...q, id: 'second' }, { ...q, id: 'third' }, { ...q, id: 'fourth' }], rules,
+    mount(root, status, { fe: [q, { ...q, id: 'second' }, { ...q, id: 'third' }, { ...q, id: 'fourth' }], 'oss-db-basic': [], 'oss-db-practical': [] }, rules,
       { setMusic(playing) { events.push(playing); }, playCue(cue) { events.push(cue); } });
     const btn = (label: string) => Array.from(root.querySelectorAll('button')).find(el => el.textContent === label)!;
     const select = (label: string) => btn(label).click();
@@ -242,7 +242,8 @@ test('screen displays a scored summary with the correct portrait and decoration'
     return ([['pass', 1], ['pass', 0], ['fail', null], [null, null]] as const).map(([verdict, pointsToSpecial]) => {
       const root = document.createElement('main');
       document.body.append(root);
-      mount(root, status, [], { ...rules, summarize: () => ({ correct: 6, total: 10, retryable: 4, penalty: verdict === 'fail' ? 8 : 0, score: verdict === 'fail' ? -2 : pointsToSpecial === 0 ? 9 : 6, verdict, pointsToSpecial }) });
+      const q: Question = { id: 'summary', prompt: 'fixture', answer: 'A', input: 'A', reading: 'A', hint: null, explanation: '確認', source: {year:'年度',exam:'試験',section:'科目',number:1,url:'https://example.com/',adapted:false} };
+      mount(root, status, {fe:[q], 'oss-db-basic': [], 'oss-db-practical': []}, { ...rules, start: () => ({phase:'summary',mode:'practice',queue:[q],index:1,attempts:[]}), summarize: () => ({ correct: 6, total: 10, retryable: 4, penalty: verdict === 'fail' ? 8 : 0, score: verdict === 'fail' ? -2 : pointsToSpecial === 0 ? 9 : 6, verdict, pointsToSpecial }) });
       const readPortrait = () => {
         const images = root.querySelectorAll<HTMLImageElement>('img.quiz-companion');
         const img = images[0];
@@ -250,7 +251,7 @@ test('screen displays a scored summary with the correct portrait and decoration'
           img?.parentElement?.style.backgroundImage.endsWith('/companion-room.webp")'), img?.parentElement?.tabIndex];
       };
       const intro = readPortrait();
-      root.querySelector('button')!.click();
+      Array.from(root.querySelectorAll('button')).find(b => b.textContent === '全問で開始')!.click();
       const observed = {
         intro, image: readPortrait(),
         score: Array.from(root.querySelectorAll('p')).map(p => p.textContent).slice(0, 3),
@@ -292,7 +293,7 @@ test('each question result chooses only its own portrait, then returns to cheeri
         start: () => end, next: () => thinking, reveal: stay, timeout: stay, choose: stay, skip: stay, retry: stay,
         summarize: () => ({ correct: 0, total: 2, retryable: 0, penalty: 0, score: 0, verdict: null, pointsToSpecial: null }),
       };
-      mount(root, status, [q], quiz);
+      mount(root, status, { fe: [q], 'oss-db-basic': [], 'oss-db-practical': [] }, quiz);
       const click = (text: string) => Array.from(root.querySelectorAll('button')).find(b => b.textContent === text)!.click();
       const images = () => Array.from(root.querySelectorAll<HTMLImageElement>('img.quiz-companion'), img => img.src.split('/').at(-1));
       click('全問で開始');
@@ -305,4 +306,88 @@ test('each question result chooses only its own portrait, then returns to cheeri
   expect(actual).toEqual(['correct', 'wrong', 'wrong', 'cheer'].map(pose => [
     ['companion-' + pose + '.webp'], ['companion-cheer.webp'],
   ]));
+});
+
+test('mode selection is intro-only, starts selected bank, and stale buttons cannot change a running round', async ({page}) => {
+  const res = await page.evaluate(async () => {
+    const modulePath='/dist/src/main.js', rulePath='/dist/src/quiz.js';
+    const {mount}=await import(modulePath) as typeof import('./main.js');
+    const rules=await import(rulePath) as typeof import('./quiz.js');
+    const root=document.querySelector<HTMLElement>('#fixture')!, status=document.querySelector<HTMLElement>('#fixture-status')!;
+    const q:Question={id:'base',prompt:'FE',answer:'A',reading:'A',input:'A',hint:null,explanation:'解説',source:{year:'年度',exam:'試験',section:'区分',number:1,url:'https://example.com/',adapted:false}};
+    const basic:Question={...q,id:'basic',prompt:'dump',answer:'pg_dump',reading:'pg_dump',input:'pgdump',inputPattern:'□□_□□□□',source:{kind:'original',topic:'S2.4',url:'https://www.postgresql.org/docs/14/app-pgdump.html',version:'14'}};
+    const practical:Question={...q,id:'practical',prompt:'count',answer:'3',reading:'3',input:'3',source:{kind:'original',topic:'S3.1',url:'https://example.com/'}};
+    const fe=Array.from({length:30},(_,i)=>({...q,id:'fe'+i}));
+    const byMode={fe,'oss-db-basic':[basic],'oss-db-practical':[practical]};
+    const calls:string[]=[];
+    let chosen:readonly Question[]|undefined;
+    mount(root,status,byMode,{...rules,start(bank,length){chosen=bank;return rules.start(bank,length,()=>0.99)}},{setMusic(on){calls.push(String(on))},playCue(cue){calls.push(cue)}});
+    const button=(label:string)=>[...root.querySelectorAll('button')].find(b=>b.textContent===label)!;
+    const pressed=()=>root.querySelector('[data-mode][aria-pressed=true]')?.getAttribute('data-mode');
+    const initial=pressed(), staleStart=button('10問で開始'), staleMode=button('OSS-DB Silver 実践編');
+    button('OSS-DB Silver 基礎編').click();
+    const focused=document.activeElement===button('OSS-DB Silver 基礎編');
+    const afterSelect=pressed(), noAudio=calls.length===0;
+    staleStart.click();
+    const oldIgnored=chosen===undefined;
+    button('全問で開始').click();
+    staleMode.click();
+    const chosenBasic=chosen===byMode['oss-db-basic'];
+    const mask=root.querySelector('.slots')?.textContent;
+    const noTimer=root.querySelector('.countdown')===null;
+    button('わかった').click();
+    button('p').click();button('g').click();
+    const partial=root.querySelector('.slots')?.textContent, progress=status.textContent;
+    const fixed=root.querySelectorAll('.slots [data-fixed=true]').length, timer=root.querySelector('.countdown')?.textContent;
+    for(const ch of 'dump')button(ch).click();
+    const correct=root.querySelector('h1')?.textContent, citation=root.textContent?.includes('独自問題 OSS-DB Silver S2.4 PostgreSQL 14'), correctText=root.textContent?.includes('正答：pg_dump');
+    button('次へ').click();button('新しく始める').click();
+    const restored=pressed();
+    button('全問で開始').click();button('わからない').click();button('次へ').click();
+    button('再練習').click();
+    const retryBasic=root.querySelector('.prompt')?.textContent==='dump';
+    button('わからない').click();button('次へ').click();button('新しく始める').click();
+    const retained=pressed();
+    button('OSS-DB Silver 実践編').click();button('全問で開始').click();
+    const practicalOnly=chosen===byMode['oss-db-practical']&&root.querySelector('.prompt')?.textContent==='count';
+    return {initial,focused,afterSelect,noAudio,oldIgnored,chosenBasic,mask,noTimer,partial,progress,fixed,timer,correct,citation,correctText,restored,retryBasic,retained,practicalOnly};
+  });
+  expect(res).toEqual({initial:'fe',focused:true,afterSelect:'oss-db-basic',noAudio:true,oldIgnored:true,chosenBasic:true,mask:'＿＿_＿＿＿＿',noTimer:true,partial:'pg_＿＿＿＿',progress:'全6文字中2文字入力済み',fixed:1,timer:'残り5秒',correct:'正解',citation:true,correctText:true,restored:'oss-db-basic',retryBasic:true,retained:'oss-db-basic',practicalOnly:true});
+});
+
+test('mode counts include zero, nine, ten, twenty-nine and thirty', async ({page})=>{
+  const results=await page.evaluate(async()=>{
+    const path='/dist/src/main.js';const {mount}=await import(path) as typeof import('./main.js');
+    const status=document.querySelector<HTMLElement>('#fixture-status')!;
+    const q:Question={id:'q',prompt:'p',answer:'A',reading:'A',input:'A',hint:null,explanation:'E',source:{kind:'original',topic:'S1.1',url:'https://example.com/'}};
+    return [0,9,10,29,30].map(n=>{
+      const host=document.createElement('main');document.body.append(host);
+      mount(host,status,{fe:[q],'oss-db-basic':Array.from({length:n},(_,i)=>({...q,id:String(i)})),'oss-db-practical':[]});
+      host.querySelector<HTMLButtonElement>('[data-mode=oss-db-basic]')!.click();
+      const out={count:host.textContent?.includes('収録問題：'+n+'問'),empty:host.textContent?.includes('収録問題がありません'),starts:[...host.querySelectorAll('.controls button:not([data-mode])')].map(b=>b.textContent)};
+      host.remove();return out;
+    });
+  });
+  expect(results).toEqual([[],['全問で開始'],['10問で開始','全問で開始'],['10問で開始','全問で開始'],['10問で開始','30問で開始','全問で開始']].map((starts,i)=>({count:true,empty:i===0,starts})));
+});
+
+test('OSS-DB original and permitted past citations render as text, with only HTTPS links', async ({page})=>{
+  const out=await page.evaluate(async()=>{
+    const path='/dist/src/main.js';const {mount}=await import(path) as typeof import('./main.js');
+    const root=document.querySelector<HTMLElement>('#fixture')!,status=document.querySelector<HTMLElement>('#fixture-status')!;
+    const original:Question={id:'o',prompt:'<script>alert(1)</script>',answer:'A',reading:'A',input:'A',hint:null,explanation:'<b>解説</b>',source:{kind:'original',topic:'S1.1',url:'http://invalid.example/',sampleUrl:'https://example.com/sample'}};
+    const past:Question={...original,id:'p',source:{kind:'past',topic:'S1.1',year:'試験年度',exam:'試験名',number:42,url:'https://example.com/evidence',pastUrl:'https://example.com/past',permissionUrl:'https://example.com/permission',adapted:true}};
+    const malformed:Question={...original,id:'bad',source:{kind:'original',topic:'S1.1',url:'https://'}};
+    return [original,past,malformed].map(q=>{
+      const host=document.createElement('main');root.append(host);
+      mount(host,status,{fe:[],'oss-db-basic':[q],'oss-db-practical':[]});
+      const click=(label:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===label)!.click();
+      click('OSS-DB Silver 基礎編');click('全問で開始');const plain=host.querySelector('.prompt')?.textContent===q.prompt&&!host.querySelector('script');click('わからない');
+      const citation=[...host.querySelectorAll('p')].find(p=>p.textContent?.startsWith('出典：'))!;
+      const result={plain,explanation:host.textContent?.includes(q.explanation)&&!host.querySelector('b'),text:citation.textContent,links:[...citation.querySelectorAll('a')].map(a=>[a.textContent,a.getAttribute('href')])};host.remove();return result;
+    });
+  });
+  expect(out[0]).toEqual({plain:true,explanation:true,text:'出典：独自問題 OSS-DB Silver S1.1 根拠資料 参考例題',links:[['根拠資料',null],['参考例題','https://example.com/sample']]});
+  expect(out[1]).toEqual({plain:true,explanation:true,text:'出典：公式過去問 OSS-DB Silver S1.1 試験年度 試験名 問42 原問（加工） 根拠資料',links:[['原問','https://example.com/past'],['根拠資料','https://example.com/evidence']]});
+  expect(out[2]).toEqual({plain:true,explanation:true,text:'出典：独自問題 OSS-DB Silver S1.1 根拠資料',links:[['根拠資料',null]]});
 });

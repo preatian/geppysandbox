@@ -15,12 +15,16 @@ const companions = ['neutral', 'cheer', 'happy', 'sad'].map(pose => `companion-$
 const webp = /^image\/webp\b/i;
 const mp3 = /^audio\/(?:mpeg|mp3)(?:\s*;|$)/i;
 const javascript = /^(?:text|application)\/(?:java|ecma)script\b/i;
+const importsBanks = /(?<bank>^\s*import\s+(?:[^;'"\r\n]+?\s+from\s+)?(['"])\.\/question-banks\.js\2\s*;?\s*$)|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\x60(?:\\[\s\S]|[^\x60\\])*\x60/gm;
 const importsSound = /^\s*import\s+(?:[^;'"\r\n]+?\s+from\s+)?(['"])\.\/sound\.js\1\s*;?\s*$/m;
 
 async function loadSet(read) {
   const files = await Promise.all(names.map(read));
   const entries = files.map((bytes, i) => [names[i], bytes]);
   const main = files[0].toString('utf8');
+  if (Array.from(main.matchAll(importsBanks)).some(match => match.groups?.bank)) {
+    for (const name of ['question-banks.js', 'oss-db-basic.js', 'oss-db-practical.js']) entries.push([name, await read(name)]);
+  }
   if (importsSound.test(main)) entries.push(['sound.js', await read('sound.js')]);
   if (main.includes('./companion-')) {
     entries.push(...await Promise.all(companions.map(async name => [name, await read(name)])));
