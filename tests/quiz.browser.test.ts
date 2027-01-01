@@ -1,18 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
 import { splitAnswer } from '../src/quiz.js';
-import type { Question } from '../src/types.js';
+import type { Question, Source, OssDbSource } from '../src/types.js';
 
 const sourceA = { year: '令和8年度', exam: '基本情報技術者試験', section: '科目A', number: 1, url: 'https://example.test/current.pdf', adapted: true };
 const sourceOld = { year: '令和元年度', period: '秋期', exam: '基本情報技術者試験', section: '午前', number: 1, url: 'https://example.test/morning.pdf', adapted: true };
-const questions: readonly Question[] = [
+const questions: readonly Question<Source>[] = [
   { id: 'first', prompt: '二文字の入力を確認するテスト問題。狭い画面でも問題文を読んでから回答できるよう、画面をスクロールして候補を選びます。この文章は回答に必要なヒントではなく、スクロールが発生する長さを確保するためのテスト用の説明です。', answer: 'あい', reading: 'あい', input: 'あい', hint: null, explanation: '先頭のテスト問題の解説。', source: sourceA },
   { id: 'paas', prompt: '同じ文字が続く入力を確認するテスト問題。', answer: 'PaaS', reading: 'パース', input: 'PaaS', hint: '半角英字で入力。', explanation: '連続する小文字のテスト問題の解説。', source: { ...sourceA, number: 2 } },
   { id: 'morning', prompt: '旧試験の出典を確認するテスト問題。', answer: 'スタブ', reading: 'すたぶ', input: 'スタブ', hint: null, explanation: '旧試験の表示を確認するテスト問題の解説。', source: sourceOld },
 ];
 
-const longBank: readonly Question[] = [
+const longBank: readonly Question<Source>[] = [
   ...questions,
-  ...Array.from({ length: 28 }, (_, i): Question => ({
+  ...Array.from({ length: 28 }, (_, i): Question<Source> => ({
     ...questions[0], id: 'extra-' + i, prompt: 'テスト問題：' + i, source: { ...sourceA, number: i + 3 },
   })),
 ];
@@ -290,7 +290,7 @@ test('10-question practice ends and retries the same subset before a new length 
 
 test('keyboard updates focus and preserves the live progress region', async ({ page }) => {
   await page.goto('/');
-  await page.keyboard.press('Tab');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: '全問で開始' })).toBeFocused();
   await page.keyboard.press('Enter');
   await multiQuestion(page);
@@ -811,13 +811,12 @@ test('an unavailable room leaves a plain scene with the portrait and usable cont
   await expect(heading(page)).toHaveText('正解');
 });
 
-test('an empty ordinary round shows neither a verdict nor fireworks', async ({ page }) => {
+test('an empty bank cannot start a round', async ({ page }) => {
   await celebrationBank(page, 0);
-  await start(page);
-  await expect(heading(page)).toHaveText('集計');
-  await expect(page.getByText('正解 0 / 0 問', { exact: true })).toBeVisible();
-  await expect(page.getByText('ペナルティ 0 点', { exact: true })).toBeVisible();
-  await expect(page.getByText('得点 0 点', { exact: true })).toBeVisible();
+  await page.goto('/');
+  await expect(heading(page)).toHaveText('基本情報技術者試験');
+  await expect(page.getByText('収録問題がありません')).toBeVisible();
+  await expect(page.getByRole('button', { name: /問で開始/ })).toHaveCount(0);
   await expect(portrait(page)).toHaveAttribute('data-pose', 'neutral');
   await expect(verdict(page)).toHaveCount(0);
   await expect(fireworks(page)).toHaveCount(0);
@@ -1042,4 +1041,46 @@ test('leaving a special result cancels its late artwork and leaves the next scre
   finish();
   await expect(portrait(page)).toHaveAttribute('data-pose', 'neutral');
   await expect(page.locator('canvas.quiz-reward-frame')).toHaveCount(0);
+});
+
+for(const width of [320,390,480]) test('OSS-DB fixed punctuation and candidate dimensions at '+width+'px',async({page})=>{
+  await page.setViewportSize({width,height:720});
+  const fixed:Question<OssDbSource>={id:'fixed',prompt:'PG14のバックアップコマンドの名前',answer:'pg_dump',reading:'pg_dump',input:'pgdump',inputPattern:'□□_□□□□',hint:'英小文字',explanation:'論理バックアップ',source:{kind:'original',topic:'S2.4',url:'https://www.postgresql.org/docs/14/app-pgdump.html',version:'14'}};
+  const practical:Question<OssDbSource>={...fixed,id:'practical',prompt:'件数のテスト',answer:'2',reading:'2',input:'2',inputPattern:undefined};
+  await page.route('**/dist/src/oss-db-basic.js',route=>route.fulfill({contentType:'text/javascript',body:'export const ossDbBasicQuestions='+JSON.stringify([fixed])+';'}));
+  await page.route('**/dist/src/oss-db-practical.js',route=>route.fulfill({contentType:'text/javascript',body:'export const ossDbPracticalQuestions='+JSON.stringify([practical])+';'}));
+  await page.goto('/');
+  await expect(page.locator('[data-mode=fe]')).toHaveAttribute('aria-pressed','true');
+  await page.locator('[data-mode=oss-db-basic]').click();
+  await expect(page.locator('[data-mode=oss-db-basic]')).toBeFocused();
+  await expect(page.getByText('収録問題：1問')).toBeVisible();
+  await page.getByRole('button',{name:'全問で開始'}).click();
+  await expect(page.locator('.slots').locator('[data-fixed=true]')).toHaveText('_');
+  await expect(page.locator('.slots')).toHaveText('＿＿_＿＿＿＿');
+  await expect(countdown(page)).toHaveCount(0);
+  await reveal(page).click();
+  let boxes=await choices(page).evaluateAll(bs=>({available:bs[0].parentElement!.getBoundingClientRect().width,rects:bs.map(b=>b.getBoundingClientRect().toJSON())}));
+  const size=Math.min(88,Math.max(48,(boxes.available-24)/4));
+  expect(boxes.rects).toHaveLength(4);
+  for(const [i,b] of boxes.rects.entries()){
+    expect(b.width).toBeCloseTo(size,1);expect(b.height).toBeCloseTo(size,1);expect(b.top).toBeCloseTo(boxes.rects[0].top,1);
+    if(i>0)expect(b.left-boxes.rects[i-1].right).toBeCloseTo(8,1);
+  }
+  if(width===480)expect(size).toBe(88);
+  await candidate(page,'p').click();await candidate(page,'g').click();
+  await expect(page.locator('.slots')).toHaveText('pg_＿＿＿＿');
+  await expect(page.getByRole('status')).toHaveText('全6文字中2文字入力済み');
+  await expect(countdown(page)).toHaveText('残り5秒');
+  for(const ch of 'dump')await candidate(page,ch).click();
+  await expect(heading(page)).toHaveText('正解');
+  await expect(page.getByText('正答：pg_dump（pg_dump）')).toBeVisible();
+  await expect(page.getByText('独自問題 OSS-DB Silver S2.4 PostgreSQL 14', {exact:false})).toBeVisible();
+  await next(page);await page.getByRole('button',{name:'新しく始める'}).click();
+  await expect(page.locator('[data-mode=oss-db-basic]')).toHaveAttribute('aria-pressed','true');
+  await page.locator('[data-mode=oss-db-practical]').click();
+  await page.getByRole('button',{name:'全問で開始'}).click();await expect(page.locator('.prompt')).toHaveText(practical.prompt);
+  await finish(page,practical,'correct');await next(page);
+  await expect(page.getByText('正解 1 / 1 問')).toBeVisible();
+  await page.reload();await expect(page.locator('[data-mode=fe]')).toHaveAttribute('aria-pressed','true');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 });

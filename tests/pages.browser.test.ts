@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { questions } from '../src/questions.js';
+import { banks, learningModes, modeLabels } from '../src/question-banks.js';
 import { splitAnswer } from '../src/quiz.js';
 
 const oldModules = ['main.js', 'questions.js', 'quiz.js'];
-const newModules = [...oldModules, 'sound.js'];
+const bankModules = ['question-banks.js', 'oss-db-basic.js', 'oss-db-practical.js'] as const;
+const newModules = [...oldModules, ...bankModules, 'sound.js'];
 const companionFiles = ['neutral', 'cheer', 'happy', 'sad'].map(pose => `companion-${pose}.webp`);
 const room = 'companion-room.webp';
 const special = 'companion-special.webp';
@@ -17,7 +18,7 @@ const reactionFiles = ['companion-correct.webp', 'companion-wrong.webp'];
 const audio = 'practice-bgm.mp3';
 const rewardFiles = ['special-reward.js', 'companion-special-turn.webp', 'special-pass-voice.mp3'];
 const runtimeFiles = [...newModules, ...companionFiles, room, ...reactionFiles, special, audio, ...rewardFiles];
-type Build = '旧版' | '新版' | '次版';
+type Build = '旧版' | '新版' | '次版' | 'FE版';
 const pathFor = (id: string) => id === 'legacy' ? 'dist/src' : `releases/${id}`;
 
 test('Pages artifact contains only the HTML and two coherent runtime sets', async () => {
@@ -32,7 +33,7 @@ test('Pages artifact contains only the HTML and two coherent runtime sets', asyn
   const previousMain = await readFile(join(site, pathFor(previous!), 'main.js'), 'utf8');
   const previousHasSound = previousMain.includes("'./sound.js'");
   const previousSound = previousHasSound ? await readFile(join(site, pathFor(previous!), 'sound.js'), 'utf8') : '';
-  const expectedPrevious = [...(previousHasSound ? newModules : oldModules),
+  const expectedPrevious = [...oldModules, ...(previousMain.includes("'./question-banks.js'") ? bankModules : []), ...(previousHasSound ? ['sound.js'] : []),
     ...(previousMain.includes('./companion-') ? companionFiles : []),
     ...(previousMain.includes('./companion-room.webp') ? [room] : []),
     ...[...reactionFiles, special].filter(name => previousMain.includes('./' + name)),
@@ -47,29 +48,31 @@ test('Pages artifact contains only the HTML and two coherent runtime sets', asyn
     expect(await readFile(join(site, pathFor(active!), name))).toEqual(await readFile(join('dist/src', name)));
   }
   const main = await readFile(join(site, pathFor(active!), 'main.js'), 'utf8');
-  expect(main).toContain("'./questions.js'");
+  expect(main).toContain("'./question-banks.js'");
   expect(main).toContain("'./quiz.js'");
   expect(main).toContain("'./sound.js'");
 });
 
-test('the project URL serves a working quiz without sign-in', async ({ page, baseURL }) => {
+for (const mode of learningModes) test('the project URL serves ' + mode + ' without sign-in', async ({ page, baseURL }) => {
+  const failures: string[] = [];
+  page.on('response', r => { if (r.status() === 404 && r.url().includes('/releases/')) failures.push(r.url()); });
   const response = await page.goto(baseURL!);
   expect(response?.ok()).toBe(true);
+  await page.locator('[data-mode="' + mode + '"]').click();
   await page.getByRole('button', { name: '10問で開始', exact: true }).click();
   await expect(page.getByRole('heading', { name: '問題 1 / 10', exact: true })).toBeVisible();
+  await expect(page.locator('.learning-mode')).toHaveText(modeLabels[mode]);
   const shown = await page.locator('.prompt').textContent();
-  const matching = questions.filter((question) => question.prompt === shown);
-  expect(matching, 'The displayed prompt must identify a registered question').toHaveLength(1);
+  const matching = banks[mode].filter(question => question.prompt === shown);
+  expect(matching).toHaveLength(1);
   const first = matching[0];
   await expect(page.getByRole('group', { name: '文字候補' })).toHaveCount(0);
   await page.getByRole('button', { name: 'わかった', exact: true }).click();
   await expect(page.locator('.countdown')).toBeVisible();
-  const choices = page.getByRole('group', { name: '文字候補' });
-  for (const char of splitAnswer(first.input)) {
-    await choices.getByRole('button', { name: char, exact: true }).click();
-  }
+  for (const char of splitAnswer(first.input)) await page.getByRole('group', { name: '文字候補' }).getByRole('button', { name: char, exact: true }).click();
   await expect(page.getByRole('heading', { name: '正解', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: '元資料' })).toHaveAttribute('href', first.source.url);
+  await expect(page.getByRole('link', { name: mode === 'fe' ? '元資料' : '根拠資料' })).toHaveAttribute('href', first.source.url);
+  expect(failures).toEqual([]);
 });
 
 test('all portraits and the room load from the project release subpath', async ({ page, baseURL, request }) => {
@@ -102,25 +105,30 @@ async function withRollout<T>(check: (fixture: {
   prepare: (build: Build, folder: string) => Promise<string>;
   serve: (site: string, htmlFrom?: string) => void;
   reads: Map<string, number>;
-  fault: (name: 'missing' | 'corrupt', module?: 'questions.js' | 'sound.js' | 'companion-cheer.webp' | 'companion-room.webp' | 'practice-bgm.mp3') => void;
+  fault: (name: 'missing' | 'corrupt', module?: typeof bankModules[number] | 'questions.js' | 'sound.js' | 'companion-cheer.webp' | 'companion-room.webp' | 'practice-bgm.mp3') => void;
 }) => Promise<T>, audioContentType = 'audio/mpeg'): Promise<T> {
   const root = await mkdtemp(join(tmpdir(), 'quiz-pages-'));
   const index = await readFile('index.html', 'utf8');
   const main = await readFile('dist/src/main.js', 'utf8');
+  const oldMain = await readFile('tests/fixtures/fe-only-main.js', 'utf8');
+  const oldQuiz = await readFile('tests/fixtures/fe-only-quiz.js');
   const quiz = await readFile('dist/src/quiz.js');
   const sound = await readFile('dist/src/sound.js');
-  for (const [label, input] of [['旧版', 'A'], ['新版', 'B'], ['次版', 'C']] as const) {
+  for (const [label, input] of [['旧版', 'A'], ['新版', 'B'], ['次版', 'C'], ['FE版', 'D']] as const) {
     const dir = join(root, label);
     await mkdir(join(dir, 'dist/src'), { recursive: true });
     await writeFile(join(dir, 'index.html'), index);
-    let entry = main.replace("correct: '正解'", `correct: '正解（${label}）'`);
+    let entry = label === 'FE版' ? oldMain : (label === '旧版' ? oldMain : main).replace("correct: '正解'", `correct: '正解（${label}）'`);
     if (label === '旧版') {
       entry = entry.replace(/^import .* from ['"]\.\/sound\.js['"];?\r?\n/m,
         'const createQuizSound = () => ({ setMusic() {}, playCue() {} });\n')
         .replace(/^import .*special-reward\.js.*$/m, 'const startSpecialReward = () => ({stopVoice() {}, stopSpecialReward() {}});')
         .replace(/^.*(?:const room = new URL|scene\.style\.backgroundImage =).*\n/gm, '')
         .replace(/\.\/companion-(correct|wrong|special)\.webp/g, './companion-cheer.webp');
+      // A static-import lookalike in a comment or string must not require a bank.
+      entry += "\n/*\nimport { banks } from './question-banks.js';\n*/\nconst unused = \x60\nimport { banks } from './question-banks.js';\n\x60;\n";
     } else {
+      if (label !== 'FE版') await Promise.all(bankModules.map(async name => writeFile(join(dir, 'dist/src', name), await readFile(join('dist/src', name)))));
       await writeFile(join(dir, 'dist/src/sound.js'), sound);
       await writeFile(join(dir, 'dist/src', audio), await readFile(join('dist/src', audio)));
       await Promise.all(rewardFiles.map(async name => writeFile(join(dir, 'dist/src', name), await readFile(join('dist/src', name)))));
@@ -129,8 +137,8 @@ async function withRollout<T>(check: (fixture: {
     await Promise.all((label === '旧版' ? companionFiles : [...companionFiles, room, ...reactionFiles, special]).map(async name =>
       writeFile(join(dir, 'dist/src', name), await readFile(join('dist/src', name))),
     ));
-    await writeFile(join(dir, 'dist/src/quiz.js'), quiz);
-    await writeFile(join(dir, 'dist/src/questions.js'), 'export const questions = ' + JSON.stringify(
+    await writeFile(join(dir, 'dist/src/quiz.js'), label === '旧版' || label === 'FE版' ? oldQuiz : quiz);
+    await writeFile(join(dir, 'dist/src/questions.js'), label === 'FE版' ? await readFile('dist/src/questions.js') : 'export const questions = ' + JSON.stringify(
       Array.from({ length: 10 }, (_, i) => ({
         id: `${label}-${i}`, prompt: `${label}の問題 ${i}`, input, answer: input, reading: input, hint: null,
         explanation: label, source: { year: '試験用', exam: '試験用', section: '試験用', number: i + 1,
@@ -150,7 +158,7 @@ async function withRollout<T>(check: (fixture: {
     const isHtml = file === 'index.html';
     const isImage = /^(dist\/src|releases\/[a-f0-9]{64})\/companion-(neutral|cheer|happy|sad|room|correct|wrong|special|special-turn)\.webp$/.test(file);
     const isAudio = /^(dist\/src|releases\/[a-f0-9]{64})\/(?:practice-bgm|special-pass-voice)\.mp3$/.test(file);
-    if (!isHtml && !isImage && !isAudio && !/^(dist\/src|releases\/[a-f0-9]{64})\/(main|questions|quiz|sound|special-reward)\.js$/.test(file)) {
+    if (!isHtml && !isImage && !isAudio && !/^(dist\/src|releases\/[a-f0-9]{64})\/(main|questions|quiz|question-banks|oss-db-basic|oss-db-practical|sound|special-reward)\.js$/.test(file)) {
       res.writeHead(404).end();
       return;
     }
@@ -515,5 +523,48 @@ test('new and retained special reward assets resolve within their own release', 
       expect((await drawing).ok()).toBe(true);
       for(const name of rewardFiles) expect(reads.get(pathFor(release) + '/' + name)).toBeGreaterThan(0);
     }
+  });
+});
+
+for(const module of bankModules) for(const fault of ['missing','corrupt'] as const)
+  test('a '+fault+' retained '+module+' blocks publishing',async()=>{
+    test.skip(Boolean(process.env.PAGES_URL),'Requires controlled release switch');
+    await withRollout(async({prepare,serve,fault:inject,output})=>{
+      const old=await prepare('新版','with-banks');serve(old);
+      inject(fault,module);
+      await expect(prepare('次版','broken-bank')).rejects.toThrow(fault==='missing'?/Cannot retain .*\.js/:/Retained release digest does not match/);
+      await expect(readdir(output('broken-bank'))).rejects.toMatchObject({code:'ENOENT'});
+    });
+  });
+
+test('original FE-only release digest and its old HTML survive a three-mode rollout',async({page})=>{
+  test.skip(Boolean(process.env.PAGES_URL),'Requires controlled release switch');
+  await withRollout(async({prepare,serve,url,reads})=>{
+    const before=await prepare('FE版','baseline-fe');
+    const oldId=releaseOf(await readFile(join(before,'index.html'),'utf8'));
+    // Generated with the pre-implementation build at merged design commit 1358eae.
+    expect(oldId).toBe('9355276d8a7f0080b3dc3f2d5ebe2717b7d6b54f45f24c4e9c21d9df6ad9adcc');
+    serve(before);
+    reads.clear();
+    const current=await prepare('新版','three-modes');
+    expect(await readFile(join(current,'index.html'),'utf8')).toContain('content="'+oldId+'"');
+    for(const name of bankModules) {
+      expect([...reads.keys()].some(path=>path===pathFor(oldId)+'/'+name)).toBe(false);
+      await expect(readFile(join(current,pathFor(oldId),name))).rejects.toMatchObject({code:'ENOENT'});
+    }
+    serve(current,before);
+    await page.goto(url);
+    await expect(page.locator('[data-mode]')).toHaveCount(0);
+    await page.getByRole('button',{name:'10問で開始'}).click();
+    const prompt=await page.locator('.prompt').textContent();
+    const question=banks.fe.find(q=>q.prompt===prompt)!;
+    expect(question).toBeDefined();
+    await page.getByRole('button',{name:'わかった',exact:true}).click();
+    for(const ch of splitAnswer(question.input))await page.getByRole('group',{name:'文字候補'}).getByRole('button',{name:ch,exact:true}).click();
+    await expect(page.getByRole('heading',{name:'正解'})).toBeVisible();
+    serve(current);
+    const currentId=releaseOf(await readFile(join(current,'index.html'),'utf8'));
+    const successor=await prepare('次版','three-modes-successor');
+    for(const name of bankModules) expect(await readFile(join(successor,pathFor(currentId),name))).toEqual(await readFile(join(current,pathFor(currentId),name)));
   });
 });

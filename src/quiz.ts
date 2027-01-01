@@ -1,4 +1,4 @@
-import type { Outcome, Question, QuizState, Random, RoundLength, Session, Summary } from './types.js';
+import type { AnswerSlot, Outcome, Question, QuizState, Random, RoundLength, Session, Summary } from './types.js';
 
 const pools = [
   'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんぁぃぅぇぉっゃゅょがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽゔゐゑゝゞ',
@@ -10,6 +10,25 @@ const pools = [
 
 export function splitAnswer(input: string): string[] {
   return Array.from(input.normalize('NFC'));
+}
+
+export function answerSlots(question: Question, position: number): AnswerSlot[] {
+  const input = splitAnswer(question.input);
+  if (!input.length || !Number.isInteger(position) || position < 0 || position > input.length ||
+      input.some(ch => !pools.some(pool => pool.includes(ch)))) throw new RangeError('Invalid answer input or position');
+  const pattern = question.inputPattern === undefined ? input.map(() => '□') : splitAnswer(question.inputPattern);
+  const permitted = new Set(Array.from(" _.-+/\\()=,:;'\"%*<>!|~"));
+  if (question.inputPattern !== undefined && (
+    pattern.filter(ch => ch === '□').length !== input.length ||
+    !pattern.some(ch => ch !== '□') ||
+    pattern.some(ch => ch !== '□' && !permitted.has(ch))
+  )) throw new RangeError('Invalid answer pattern');
+  let i = 0;
+  return pattern.map(ch => {
+    if (ch !== '□') return { text: ch, fixed: true };
+    const at = i++;
+    return { text: at < position ? input[at] : '＿', fixed: false };
+  });
 }
 
 export function makeCandidates(correct: string, random: Random = Math.random): string[] {

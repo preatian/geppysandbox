@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { choose, makeCandidates, next, retry, reveal, skip, splitAnswer, start, summarize, timeout } from './quiz.js';
+import { answerSlots, choose, makeCandidates, next, retry, reveal, skip, splitAnswer, start, summarize, timeout } from './quiz.js';
 import type { Question, QuizState } from './types.js';
 
 const failure = new Error('random failed');
@@ -333,4 +333,21 @@ test('special reward uses the net score and rounds the required point count upwa
     assert.equal(summarize(state).pointsToSpecial, points);
     assert.equal(summarize({ ...state, mode: 'retry' }).pointsToSpecial, null);
   }
+});
+
+test('answerSlots preserves selected positions and fixed literal characters', () => {
+  const q = bank[0];
+  assert.deepEqual(answerSlots(q, 1), [{ text: 'あ', fixed: false }, { text: '＿', fixed: false }]);
+  const sql = Object.freeze({ ...q, input: 'pgdump', inputPattern: '□□_□□□□' });
+  assert.deepEqual(answerSlots(sql, 0).map(s => s.text), ['＿','＿','_','＿','＿','＿','＿']);
+  assert.equal(answerSlots(sql, 2).map(s => s.text).join(''), 'pg_＿＿＿＿');
+  assert.equal(answerSlots(sql, 6).map(s => s.text).join(''), 'pg_dump');
+  assert.deepEqual(answerSlots(sql, 2).filter(s => s.fixed), [{text:'_',fixed:true}]);
+  const rr = {...q, input:'READCOMMITTED', inputPattern:'□□□□ □□□□□□□□□'};
+  assert.equal(answerSlots(rr, 13).map(s => s.text).join(''), 'READ COMMITTED');
+  assert.deepEqual(answerSlots({...q,input:'A',inputPattern:'(□);'},1).map(s=>s.text),['(','A',')',';']);
+  for (const [input,inputPattern,position] of [
+    ['',undefined,0], ['', '_',0], ['A','□',0], ['A','□□_',0], ['AA','□_',0],
+    ['A','□@',0], ['A','□_',-1], ['A','□_',2], ['A','□_',0.5], ['.','□_',0],
+  ] as const) assert.throws(() => answerSlots({...q,input,inputPattern},position), RangeError);
 });
